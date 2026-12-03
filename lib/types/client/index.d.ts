@@ -13,10 +13,10 @@
  * ============================================================================
  * @module better-dsh-pet/client
  */
-import type { Context } from '@deepseek-ai/dsh-client-runtime';
+import type { Context } from '@deepseek-ai/cordis';
 
 /** Cordis 插件名（loader 诊断用），与 lib/client.js 的 name 一致 */
-export declare const name = 'pet';
+export declare const name = 'better-dsh-pet-client';
 /** 需要注入的服务列表（slots 槽位注册表），与 lib/client.js 的 inject 一致 */
 export declare const inject: string[];
 
@@ -27,6 +27,7 @@ export interface Config {
     bubbleScale?: number;
     activityLevel?: 'quiet' | 'normal' | 'lively';
     reducedMotion?: boolean;
+    emotionPace?: 'slow' | 'normal' | 'fast';
     bubbleMode?: 'always' | 'hidden' | 'custom';
     bubbleStates?: string[];
     includeSubagents?: boolean;

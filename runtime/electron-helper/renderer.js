@@ -32,13 +32,50 @@ const CONFIG = {
   voiceAutoSend: params.get('voiceAutoSend') !== '0',
   voiceAutoRecord: params.get('voiceAutoRecord') !== '0',
   holidayEnabled: params.get('holidayEnabled') === '1',
+  emotionPace: params.get('emotionPace') || 'slow',
   wakeWord: params.get('wakeWord') || '大肥鱼',
   taskCwd: params.get('taskCwd') || '',
 }
 
+// ---------- 多显示器 ----------
+// 宿主把「画布 = 所有显示器并集」里每块屏幕的 workArea 换算成画布坐标传进来。
+// 宠物在画布内移动：随机走动 / 贴边 / 改尺寸会夹回真实屏幕，拖拽则允许跨屏。
+const DEFAULT_SCREEN = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight, primary: true }
+let screens = (() => {
+  try {
+    const parsed = JSON.parse(params.get('screens') || '[]')
+    const list = Array.isArray(parsed)
+      ? parsed.filter((item) => item && Number(item.width) > 0 && Number(item.height) > 0)
+      : []
+    return list.length ? list : [DEFAULT_SCREEN]
+  } catch {
+    return [DEFAULT_SCREEN]
+  }
+})()
+
+function primaryScreen() {
+  return screens.find((item) => item.primary) || screens[0] || DEFAULT_SCREEN
+}
+
+function screenContaining(x, y) {
+  return screens.find((item) => x >= item.x && x <= item.x + item.width && y >= item.y && y <= item.y + item.height)
+}
+
+function nearestScreen(x, y) {
+  let best = screens[0] || DEFAULT_SCREEN
+  let bestDistance = Infinity
+  for (const item of screens) {
+    const distance = Math.hypot(x - (item.x + item.width / 2), y - (item.y + item.height / 2))
+    if (distance < bestDistance) {
+      bestDistance = distance
+      best = item
+    }
+  }
+  return best
+}
+
 // ---------- 资源根 ----------
 const ASSET_BASE = new URL('../../assets/thumb/', location.href).href
-const FESTIVAL_GIF_BASE = new URL('../../assets/preview/', location.href).href
 const ALARM_URL = new URL('../../assets/alarm.mp3', location.href).href
 
 // ---------- 动画目录 ----------
@@ -66,7 +103,8 @@ const ACTS = [
   '写福字', '摇扇纳凉', '用鲸鱼尾巴拍打地面', '优雅女仆舞', '悠闲哼歌',
   '原地蹲下玩玩具汽车', '原地敲击桌面互动', '原地跳跃抓碎头顶物品', '原地小憩沉眠',
   '原地重力下蹲压缩', '原地专心玩魔方', '照镜子', '整体换装试色',
-  '中秋赏月吃月饼', '装点圣诞树',
+  '中秋赏月吃月饼', '装点圣诞树', '期待开饭', '吃饭·碗饭', '吃饭团',
+  '碎碎念-发呆碎碎念', '碎碎念-对屏碎碎念', '碎碎念-擦桌碎碎念',
 ]
 const ACTION_COPY = {
   '东张西望': '大肥鱼东张西望，看看有没有鱼干~',
@@ -124,8 +162,8 @@ const CLICK_COPY = {
   '点击回应-挠痒咯咯笑': '大肥鱼被挠痒痒，咯咯笑~',
   '点击回应-元气挥手': '大肥鱼元气满满地挥手~',
 }
-const EAT_ANIMS = ['吃白饭', '吃早餐', '吃午餐', '吃晚餐', '大口吃零食', '吃Token', '吃冰淇淋融化', '偷吃零食被抓住']
-const MOVES = ['螃蟹走路', '原地漂浮踏步', '原地左转奔跑']
+const EAT_ANIMS = ['吃饭团', '吃饭·碗饭', '吃白饭', '吃早餐', '吃午餐', '吃晚餐', '大口吃零食', '吃Token', '吃冰淇淋融化', '偷吃零食被抓住']
+const MOVES = ['螃蟹走路', '原地漂浮踏步', '原地左转奔跑', '开心小跑', '侧身急躁跑']
 // 每个走动动画的“开头不动/结尾不动”时长（秒），按动作实际节奏微调。
 const MOVE_TIMING = {
   '原地漂浮踏步': { lead: 0.83, tail: 0.83 },
@@ -134,12 +172,21 @@ const MOVE_TIMING = {
 }
 const STATE_ANIMS = {
   IDLE: [IDLE],
-  THINKING: ['深度思考碎碎念', '原地专心玩魔方', '东张西望'],
-  WORKING: ['写代码', '轻快记录', '原地敲击桌面互动', '吃Token'],
-  WAITING: ['东张西望', '悠闲哼歌', '原地敲击桌面互动'],
-  SUCCESS: ['点击回应-开心跃动', '优雅女仆舞', '轻快摇摆舞', '可爱宅舞', '女仆屈膝礼仪'],
-  ERROR: ['被吓一跳', '玩游戏气急败坏', '偷吃零食被抓住'],
+  THINKING: ['工作状态-思考冒泡'],
+  WORKING: ['工作状态-忙碌点按'],
+  WAITING: ['工作状态-原地踱步张望'],
+  SUCCESS: ['工作状态-雀跃庆祝'],
+  ERROR: ['工作状态-垂头叹气冒汗'],
 }
+
+// 自定义播放顺序可以指定专用动作；随机待机仍使用 ACTS。
+const ORDERED_ACTIONS = [
+  ...ACTS, ...MOVES, TURN, IDLE, DRAG, ...CLICKS,
+  ...STATE_ANIMS.THINKING, ...STATE_ANIMS.WORKING, ...STATE_ANIMS.WAITING,
+  ...STATE_ANIMS.SUCCESS, ...STATE_ANIMS.ERROR, '工作状态-清点归档',
+  '余额-分文不剩', '余额-袋空如洗', '余额-数金皱眉', '余额-钱袋如常', '余额-金袋叮当', '余额-钱袋满溢',
+  '睡觉-开始', '睡觉-循环', '睡觉-起来', '碰撞回应-眩晕扶额',
+]
 
 // 情绪系统：根据状态和互动累积情绪，影响空闲动作和气泡。
 const EMOTION_ACTION_POOLS = {
@@ -161,17 +208,31 @@ const EMOTION_BAR_META = [
   { key: 'boredom', label: '无聊', color: '#a29bfe', format: (v) => `${Math.round(v)}` },
 ]
 // 互动/状态对情绪的具体数值（便于后续在 UI 里展示“+12 精力”这类反馈）。
+// 这里只放“事件型”变化：互动奖励（点击/喂食/番茄钟）与状态切换。
+// 空闲/思考/等待时的自然衰减在 EMOTION_DRIFT，那部分才会被「情绪衰减速度」缩放。
 const EMOTION_DELTAS = {
   click: { mood: 6, energy: 3, anxiety: -3, boredom: -4 },
   feed: { mood: 12, energy: 10, anxiety: -5, boredom: -8 },
   pomodoro: { mood: 18, energy: 8, anxiety: -6, boredom: -10 },
-  stateIdle: { mood: -1, energy: -1, anxiety: -2, boredom: 3 },
+  stateIdle: { mood: -0.5, energy: -0.5, anxiety: -1, boredom: 1.5 },
   stateThinking: { mood: 0, energy: -2, anxiety: 2, boredom: -2 },
   stateWorking: { mood: 1, energy: -3, anxiety: 0, boredom: -3 },
-  stateWaiting: { mood: -1, energy: -1, anxiety: 3, boredom: 2 },
+  stateWaiting: { mood: -0.5, energy: -0.5, anxiety: 1.5, boredom: 1 },
   stateSuccess: { mood: 12, energy: 5, anxiety: -8, boredom: -10 },
   stateError: { mood: -10, energy: -4, anxiety: 10, boredom: -4 },
 }
+// 被动漂移：空闲/思考/等待时情绪的自然变化，单位是「每 EMOTION_TICK_MS 一次」。
+// 0.3.6 及以前空旷时是 mood -1/10s（-6 每分钟），从 0 掉到 -100 只要十几分钟，
+// 心情掉得太快；0.3.7 起放慢，并可在设置里用「情绪衰减速度」再缩放。
+const EMOTION_TICK_MS = 10000
+const EMOTION_DRIFT = {
+  IDLE: { mood: -0.2, energy: -0.4, anxiety: -0.4, boredom: 0.8 },
+  THINKING: { energy: -0.6, boredom: -0.6 },
+  WORKING: { energy: -0.6, boredom: -0.6 },
+  WAITING: { anxiety: 0.5, boredom: 0.5 },
+}
+// 情绪衰减倍率（设置项 emotionPace）：只缩放被动漂移，互动奖励与成功/出错反馈不受影响。
+const EMOTION_PACE_SCALE = { slow: 0.5, normal: 1, fast: 2 }
 
 const LUNAR_DATE_FORMAT = new Intl.DateTimeFormat('zh-CN-u-ca-chinese', { month: 'numeric', day: 'numeric' })
 const LUNAR_MONTH_NAMES = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '冬月', '腊月']
@@ -278,10 +339,6 @@ function getFestivalById(id) {
   return getFestivalMatches().find((festival) => festival.id === id) || null
 }
 
-function getFestivalAssetUrl(name) {
-  return new URL(encodeURIComponent(name) + '.gif', FESTIVAL_GIF_BASE).href
-}
-
 // ---------- DOM ----------
 const rootEl = document.getElementById('pet-root')
 const stageEl = document.getElementById('pet-stage')
@@ -294,20 +351,6 @@ const bubbleDetail = document.getElementById('bubble-detail')
 const menuEl = document.getElementById('menu')
 const settingsPanel = document.getElementById('settings-panel')
 const chatPanel = document.getElementById('chat-panel')
-const festivalImage = document.createElement('img')
-const festivalVideo = document.createElement('video')
-
-for (const el of [festivalImage, festivalVideo]) {
-  el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;opacity:0;transition:opacity .18s ease;z-index:2'
-  el.setAttribute('aria-hidden', 'true')
-  el.draggable = false
-}
-festivalVideo.muted = true
-festivalVideo.playsInline = true
-festivalVideo.autoplay = true
-festivalVideo.loop = false
-festivalVideo.preload = 'auto'
-stageEl.append(festivalImage, festivalVideo)
 
 // ---------- 基础尺寸 ----------
 let size = (CONFIG.petSize || 460) * CONFIG.scale
@@ -322,9 +365,10 @@ function applySize() {
   stageEl.style.width = size + 'px'
   stageEl.style.height = (size * 9 / 16) + 'px'
   stageEl.style.transform = `translateY(${bottomPad}px)`
-  // 尺寸变化后把位置夹回屏幕内。
-  petPos.x = Math.min(Math.max(petPos.x, -(HIT_BOX.x0 / 640 * size)), window.innerWidth - (HIT_BOX.x1 / 640 * size))
-  petPos.y = Math.min(Math.max(petPos.y, 0), window.innerHeight - size * 9 / 16)
+  // 尺寸变化后把位置夹回当前所在屏幕内。
+  const bounds = boundsFor(activeScreen())
+  petPos.x = Math.min(Math.max(petPos.x, bounds.minX), bounds.maxX)
+  petPos.y = Math.min(Math.max(petPos.y, bounds.minY), bounds.maxY)
   applyPetPosition()
 }
 hitEl.style.left = (HIT_BOX.x0 / 640 * 100) + '%'
@@ -335,17 +379,58 @@ if (CONFIG.reducedMotion) {
   document.documentElement.style.setProperty('--pet-transition', 'none')
 }
 
-// 全屏透明画布内，宠物初始放在右下角；拖拽时只移动这个 DOM，不移动窗口。
-let petPos = {
-  x: window.innerWidth - size - 24,
-  y: window.innerHeight - size * 9 / 16 - 24,
-}
+// 全屏透明画布内，宠物初始放在主屏右下角；拖拽时只移动这个 DOM，不移动窗口。
+let petPos = (() => {
+  const home = primaryScreen()
+  return {
+    x: home.x + home.width - size - 24,
+    y: home.y + home.height - size * 9 / 16 - 24,
+  }
+})()
 function applyPetPosition() {
   rootEl.style.left = petPos.x + 'px'
   rootEl.style.top = petPos.y + 'px'
   rootEl.style.right = 'auto'
   rootEl.style.bottom = 'auto'
   rootEl.style.transform = 'none'
+}
+
+/** 单块屏幕内的合法范围（按角色命中区域贴边，和旧逻辑一致）。 */
+function boundsFor(item) {
+  return {
+    minX: item.x - (HIT_BOX.x0 / 640 * size),
+    maxX: item.x + item.width - (HIT_BOX.x1 / 640 * size),
+    minY: item.y,
+    maxY: item.y + item.height - size * 9 / 16,
+  }
+}
+
+/** 宠物中心落在哪块屏幕上；落在多屏拼接的空洞时取最近的一块。 */
+function activeScreen() {
+  const cx = petPos.x + size * 0.5
+  const cy = petPos.y + (size * 9 / 16) * 0.5
+  return screenContaining(cx, cy) || nearestScreen(cx, cy)
+}
+
+/**
+ * 拖拽用：先夹进所有屏幕的并集（允许跨屏拖动），
+ * 若中心落进多屏拼接的空洞，再吸附回最近的屏幕，避免宠物“消失”在不可见区域。
+ */
+function clampAcrossScreens(x, y) {
+  if (!screens.length) return { x, y }
+  const left = Math.min(...screens.map((item) => item.x))
+  const top = Math.min(...screens.map((item) => item.y))
+  const right = Math.max(...screens.map((item) => item.x + item.width))
+  const bottom = Math.max(...screens.map((item) => item.y + item.height))
+  const petHeight = size * 9 / 16
+  let nextX = Math.min(Math.max(x, left - (HIT_BOX.x0 / 640 * size)), right - (HIT_BOX.x1 / 640 * size))
+  let nextY = Math.min(Math.max(y, top), bottom - petHeight)
+  if (!screenContaining(nextX + size * 0.5, nextY + petHeight / 2)) {
+    const bounds = boundsFor(nearestScreen(nextX + size * 0.5, nextY + petHeight / 2))
+    nextX = Math.min(Math.max(nextX, bounds.minX), bounds.maxX)
+    nextY = Math.min(Math.max(nextY, bounds.minY), bounds.maxY)
+  }
+  return { x: nextX, y: nextY }
 }
 applyPetPosition()
 applySize()
@@ -354,6 +439,8 @@ applySize()
 let front = 0 // 0 = A, 1 = B
 let pending = null
 let gen = 0
+// 动画资源加载失败的时间戳（防止坏资源触发无限回退）
+let lastAssetErrorAt = 0
 let anim = IDLE
 let animOnce = true
 let animLoop = false
@@ -392,24 +479,27 @@ const EMOTION_STORAGE_KEY = 'better-dsh-pet:emotion'
 let emotion = { mood: 0, energy: 100, anxiety: 0, boredom: 0 }
 let forceClickThrough = false
 let wakeWordEnabled = false
-let festivalPlayToken = 0
+// 节日祝福直接复用宠物主视频播放（0.3.7 起移除了无用的叠加层），这里只保留运行状态。
 let festivalActive = false
-let currentFestival = null
 let festivalAutoPlayDone = false
 let lastFestivalPlayToken = null
-let festivalTimer = null
 let settingsFestivalTimer = null
-const FESTIVAL_GIF_DISPLAY_MS = 7000
 
 // ---------- 工具 ----------
 const randomBetween = (min, max) => Math.floor(min + Math.random() * (max - min))
-const parseList = (text) => String(text || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+// “是啊，吃什么” contains a full-width comma within the action name.
+const parseList = (text) => String(text || '').split(/[,\n]|，(?!吃什么)/u).map((s) => s.trim()).filter(Boolean)
 const pick = (pool, exclude) => {
   const entries = exclude ? pool.filter((n) => n !== exclude) : pool
   return entries[Math.floor(Math.random() * entries.length)]
 }
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
+// Number(undefined) 是 NaN，而 NaN ?? fallback 仍然是 NaN；配置同步一律走这个兜底。
+const finiteNumber = (value, fallback) => {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
 
 function loadEmotion() {
   try {
@@ -490,53 +580,9 @@ function assetUrl(name) {
   return new URL(encodeURIComponent(name) + '.webm', ASSET_BASE).href
 }
 
+/** 重置节日播放状态（节日动画走主视频，没有独立的叠加层需要收尾）。 */
 function stopFestivalPlayback() {
-  festivalPlayToken++
   festivalActive = false
-  currentFestival = null
-  if (festivalTimer) {
-    clearTimeout(festivalTimer)
-    festivalTimer = null
-  }
-  festivalImage.classList.remove('is-front')
-  festivalVideo.classList.remove('is-front')
-  festivalImage.style.opacity = '0'
-  festivalVideo.style.opacity = '0'
-  festivalVideo.onended = null
-  festivalVideo.pause()
-  festivalVideo.removeAttribute('src')
-  festivalVideo.load()
-  festivalImage.removeAttribute('src')
-}
-
-function startFestivalPlayback(festival) {
-  if (!festival) return false
-  const token = ++festivalPlayToken
-  festivalActive = true
-  currentFestival = festival
-  // 统一使用 WebM 动画播放节日祝福（包内不包含 GIF 资源，避免左上角裂图）
-  festivalImage.removeAttribute('src')
-  festivalImage.style.opacity = '0'
-  festivalVideo.src = assetUrl(festival.anim || IDLE)
-  festivalVideo.loop = false
-  festivalVideo.playbackRate = CONFIG.playbackRate
-  festivalVideo.onended = () => {
-    if (festivalPlayToken !== token) return
-    festivalVideo.classList.remove('is-front')
-    festivalVideo.style.opacity = '0'
-    festivalVideo.onended = null
-    if (festivalActive && currentFestival?.id === festival.id) {
-      festivalActive = false
-      currentFestival = null
-      if (currentMode === 'idle') playIdle()
-      else applyResume()
-    }
-  }
-  festivalVideo.classList.add('is-front')
-  festivalVideo.style.opacity = '1'
-  festivalVideo.load()
-  festivalVideo.play().catch(() => {})
-  return true
 }
 
 function playFestivalGreeting(festival) {
@@ -610,11 +656,17 @@ function switchTo(next, { once = true, loop = false } = {}) {
   el.playbackRate = CONFIG.playbackRate
   el.onended = loop ? null : () => handleEnded()
   el.load()
+  let settled = false
   const onReady = () => {
+    if (settled) return
+    settled = true
+    clearTimeout(pendingTimer)
     el.removeEventListener('loadeddata', onReady)
+    el.removeEventListener('error', onError)
     if (pending?.gen !== currentGen) return
     el.classList.add('is-front')
     if (old !== el) {
+      old.pause()
       old.classList.remove('is-front')
       old.onended = null
     }
@@ -625,7 +677,26 @@ function switchTo(next, { once = true, loop = false } = {}) {
     // 走动动画加载完成后，用真实视频时长驱动移动。
     if (currentMode === 'move' && movePlan) startMoveDrive()
   }
+  // 资源缺失 / 解码失败 / 长时间不 loadeddata：都必须把 pending 清掉，
+  // 否则 500ms 兜底看门狗第一行 `if (pending) return` 会让动画永久定格。
+  const onError = () => {
+    if (settled) return
+    settled = true
+    clearTimeout(pendingTimer)
+    el.removeEventListener('loadeddata', onReady)
+    el.removeEventListener('error', onError)
+    console.warn(`[better-dsh-pet] animation load failed: ${next}`)
+    if (pending?.gen !== currentGen) return
+    pending = null
+    // 短时间内连续失败时不再递归回退，避免坏资源导致的死循环。
+    if (next !== IDLE && Date.now() - lastAssetErrorAt > 3000) {
+      lastAssetErrorAt = Date.now()
+      playIdle()
+    }
+  }
+  const pendingTimer = setTimeout(onError, 8000)
   el.addEventListener('loadeddata', onReady)
+  el.addEventListener('error', onError)
   if (el.readyState >= 2) onReady()
 }
 
@@ -641,7 +712,7 @@ function playIdle() {
   const usableActions = actionPool.length > 0 ? actionPool : ACTS
   // 自定义播放顺序：非空时按顺序循环播放。
   const order = CONFIG.actionOrder.length > 0
-    ? CONFIG.actionOrder.filter((name) => ACTS.includes(name) || MOVES.includes(name) || name === TURN)
+    ? CONFIG.actionOrder.filter((name) => ORDERED_ACTIONS.includes(name))
     : []
   let next = IDLE
   let isMove = false
@@ -698,7 +769,8 @@ function playState(state, { pulse = false } = {}) {
   clearIdleDelay()
   stopMove()
   currentMode = pulse ? 'pulse' : 'state'
-  const pool = STATE_ANIMS[state] || STATE_ANIMS.IDLE
+  const pool = state === 'THINKING' && status.phase === 'tool-result'
+    ? ['工作状态-清点归档'] : STATE_ANIMS[state] || STATE_ANIMS.IDLE
   const next = state === 'IDLE' ? IDLE : pick(pool, anim)
   anim = next
   // 非空闲状态动画循环播放，避免播完一帧后停在原地；空闲状态仍走随机动画链。
@@ -734,12 +806,12 @@ function playDrag() {
 // ---------- 走动效果 ----------
 function tryMove(moveName) {
   if (moveRef !== null || movePlan) return false
-  const W = window.innerWidth
-  const H = window.innerHeight
-  const minX = -(HIT_BOX.x0 / 640 * size)
-  const maxX = W - (HIT_BOX.x1 / 640 * size)
-  const minY = 0
-  const maxY = H - size * 9 / 16
+  // 随机走动限制在“宠物当前所在的那块屏幕”内，不会走进多屏拼接的空洞。
+  const bounds = boundsFor(activeScreen())
+  const minX = bounds.minX
+  const maxX = bounds.maxX
+  const minY = bounds.minY
+  const maxY = bounds.maxY
 
   // “原地漂浮踏步”面朝观众，适合稍微向屏幕下方（朝用户）移动一点。
   if (moveName === '原地漂浮踏步') {
@@ -846,7 +918,6 @@ function handleEnded() {
   }
   if (currentMode === 'festival') {
     festivalActive = false
-    currentFestival = null
     scheduleNextIdle()
     updateBubble()
     return
@@ -919,16 +990,17 @@ function applyStateMessage(message) {
     state,
     message: message.message || status.message,
     detail: message.detail || status.detail,
-    project: message.project || status.project,
-    task: message.task || status.task,
-    progress: message.progress || status.progress,
+    phase: message.phase,
+    project: message.project,
+    task: message.task,
+    progress: message.progress,
   }
+  if (currentState !== state) applyStateEmotion(state)
   currentState = state
   resumeState = state
   resumeMessage = message.message || ''
   resumeDetail = message.detail || ''
   clearOverlay()
-  applyStateEmotion(state)
   if (state === 'IDLE') playIdle()
   else playState(state)
   updateBubble()
@@ -993,6 +1065,7 @@ function showManualBubble(message, detail, ttl = 2200, priority = false) {
 
 function feedPet() {
   clearIdleDelay()
+  stopMove()
   applyInteractionEmotion('feed')
   const next = pick(EAT_ANIMS, anim)
   anim = next
@@ -1140,6 +1213,16 @@ function updateBubble() {
 const DRAG_THRESHOLD = 5
 
 // 让透明窗口只在宠物/菜单区域接收鼠标，其余区域点击穿透到下层应用。
+// 窗口铺满整个工作区且开了 forward，鼠标一动就会按 mousemove 频率回调，这里对 IPC 去重：
+// ignore 取值不变时不再往主进程发（否则每次移动鼠标都是一次结构化 IPC + 原生窗口属性写入）。
+let lastIgnoreMouseSent = null
+function sendIgnoreMouse(ignore) {
+  const next = ignore === true
+  if (next === lastIgnoreMouseSent) return
+  lastIgnoreMouseSent = next
+  window.petBridge.setIgnoreMouse(next)
+}
+
 function updateClickThrough() {
   const rect = hitEl.getBoundingClientRect()
   let inside = lastMouse.x >= rect.left && lastMouse.x <= rect.right
@@ -1154,7 +1237,7 @@ function updateClickThrough() {
     || settingsPanel.classList.contains('visible')
     || chatPanel.classList.contains('visible')
   const ignore = forceClickThrough || (!inside && !dragging && !dragState.active && !overlayVisible)
-  window.petBridge.setIgnoreMouse(ignore)
+  sendIgnoreMouse(ignore)
 }
 
 function setForceClickThrough(enabled) {
@@ -1164,9 +1247,20 @@ function setForceClickThrough(enabled) {
 
 window.petBridge.onForceClickThrough?.(setForceClickThrough)
 
+// 宿主每次真正写入穿透状态后都会回传真实值：以宿主为准，避免"缓存以为发过了"的假同步。
+window.petBridge.onIgnoreMouseState?.((state) => {
+  lastIgnoreMouseSent = state === true
+})
+
+// 拖拽/悬停判定只要拿到最新坐标即可，按帧节流，避免高频 mousemove 反复做布局计算。
+let clickThroughRaf = 0
 document.addEventListener('mousemove', (e) => {
   lastMouse = { x: e.clientX, y: e.clientY }
-  updateClickThrough()
+  if (clickThroughRaf) return
+  clickThroughRaf = requestAnimationFrame(() => {
+    clickThroughRaf = 0
+    updateClickThrough()
+  })
 })
 
 function startDrag(e) {
@@ -1183,7 +1277,7 @@ function startDrag(e) {
     lastX: e.screenX,
     lastY: e.screenY,
   }
-  window.petBridge.setIgnoreMouse(false)
+  sendIgnoreMouse(false)
 }
 
 function moveDrag(e) {
@@ -1199,17 +1293,17 @@ function moveDrag(e) {
     showManualBubble('大肥鱼被拎起来啦！', '快放我下来~', 3000)
   }
   // 在全屏透明画布内移动宠物 DOM，避免移动窗口导致的指针事件问题。
-  const dx = e.movementX || 0
-  const dy = e.movementY || 0
+  // 位移用绝对屏幕坐标求差：movementX/Y 在「透明穿透窗口 + 指针捕获 + 高 DPI」组合下
+  // 并不可靠（实测会给出错误的跳变量），而 screenX/Y 始终是真实指针位置。
+  const dx = e.screenX - (d.lastX ?? e.screenX)
+  const dy = e.screenY - (d.lastY ?? e.screenY)
+  d.lastX = e.screenX
+  d.lastY = e.screenY
   if (dx || dy) {
-    // 按角色实际命中区域贴边，而不是按整个透明舞台贴边，
-    // 这样宠物可以真正拖到屏幕最左/最右。
-    const hitLeft = HIT_BOX.x0 / 640 * size
-    const hitRight = HIT_BOX.x1 / 640 * size
-    const minX = -hitLeft
-    const maxX = window.innerWidth - hitRight
-    petPos.x = Math.min(Math.max(petPos.x + dx, minX), maxX)
-    petPos.y = Math.min(Math.max(petPos.y + dy, 0), window.innerHeight - size * 9 / 16)
+    // 拖拽允许跨屏：夹进所有屏幕的并集，落在空洞时吸附回最近的屏幕。
+    const next = clampAcrossScreens(petPos.x + dx, petPos.y + dy)
+    petPos.x = next.x
+    petPos.y = next.y
     applyPetPosition()
   }
 }
@@ -1301,7 +1395,7 @@ function showMenu(x, y) {
   top = Math.max(4, Math.min(top, window.innerHeight - rect.height - 4))
   menuEl.style.left = left + 'px'
   menuEl.style.top = top + 'px'
-  window.petBridge.setIgnoreMouse(false)
+  sendIgnoreMouse(false)
 }
 
 function renderEmotionBars(container) {
@@ -1329,74 +1423,315 @@ function renderEmotionBars(container) {
   container.appendChild(panel)
 }
 
+// ---------- 设置项定义（面板版与快捷菜单版共用同一张表）----------
+// 原来两套设置 UI 各写一遍表单：字段集不一致（weatherCity 漏同步就是这么来的）、
+// 读取/落库逻辑各一份。现在字段定义 + DOM id 约定 + 读取 + 落库只有一份，
+// 两边只决定“分几段、用哪种样式渲染”。
+const SETTINGS_FIELDS = {
+  petSize: { label: '宠物宽度', control: 'number', min: 100, max: 1000, step: 10, parse: 'round10' },
+  moveChance: { label: '移动频繁度', control: 'range', min: 0, max: 100, step: 1, suffix: '%' },
+  actionDelayMs: { label: '动作间隔', menuLabel: '空闲动作间隔', control: 'range', min: 0, max: 5000, step: 100, suffix: 'ms' },
+  playbackRate: { label: '播放速度', control: 'range', min: 1, max: 2, step: 0.1, suffix: 'x' },
+  activityLevel: {
+    label: '活跃程度',
+    control: 'select',
+    options: [
+      { value: 'quiet', label: '安静' },
+      { value: 'normal', label: '标准' },
+      { value: 'lively', label: '活泼' },
+    ],
+  },
+  emotionPace: {
+    label: '情绪衰减速度',
+    menuLabel: '情绪衰减',
+    control: 'select',
+    options: [
+      { value: 'slow', label: '缓慢（推荐）', menuLabel: '缓慢' },
+      { value: 'normal', label: '标准' },
+      { value: 'fast', label: '快速' },
+    ],
+  },
+  reducedMotion: { label: '减少动态', control: 'checkbox', labelOn: '开启' },
+  walkEnabled: { label: '允许行走', control: 'checkbox', labelOn: '开启' },
+  workMinutes: { label: '工作时长', control: 'number', min: 1, max: 120, step: 1 },
+  breakMinutes: { label: '休息时长', control: 'number', min: 1, max: 60, step: 1 },
+  roastEnabled: { label: '自动吐槽', control: 'checkbox', labelOn: '开启' },
+  holidayEnabled: { label: '节日祝福', control: 'checkbox', labelOn: '开启' },
+  weatherCity: { label: '默认天气城市', menuLabel: '天气城市', control: 'text', placeholder: '留空=自动定位' },
+  bubbleMode: {
+    label: '气泡模式',
+    control: 'select',
+    options: [
+      { value: 'always', label: '常驻显示', menuLabel: '常驻' },
+      { value: 'hidden', label: '完全隐藏', menuLabel: '隐藏' },
+      { value: 'custom', label: '自定义' },
+    ],
+  },
+  bubbleStates: { label: '自定义气泡状态', menuLabel: '气泡状态', control: 'textarea', parse: 'list', placeholder: '如 SUCCESS,ERROR,WAITING' },
+  voiceEnabled: { label: '启用语音功能（麦克风）', control: 'checkbox', labelOn: '开启' },
+  voiceWakeAutoStart: { label: '启动时自动开启语音唤醒', control: 'checkbox', labelOn: '开启' },
+  voiceSilenceMs: { label: '断句静音', control: 'range', min: 300, max: 5000, step: 100, suffix: 'ms' },
+  voiceAutoSend: { label: '语音识别后自动发送', control: 'checkbox', labelOn: '开启' },
+  voiceAutoRecord: { label: '闲聊时说“大肥鱼”自动录音', control: 'checkbox', labelOn: '开启' },
+  wakeWord: { label: '唤醒词', control: 'text', placeholder: '例如：大肥鱼', fallback: '大肥鱼' },
+  taskCwd: { label: '任务目录', control: 'text', placeholder: '留空=用户主目录' },
+}
+
+// 不是配置项、只在快捷菜单里出现的“立即生效”开关。
+const SETTINGS_SPECIAL_ROWS = {
+  voiceWakeNow: () => `<label class="ms-check"><input type="checkbox" id="ms-voiceWakeNow" ${wakeWordEnabled ? 'checked' : ''}> 开启语音唤醒（麦克风，立即生效）</label>`,
+}
+
+// 动作选择器 / 节日区 / 情绪条等复杂块，仍然按 UI 各自渲染。
+const SETTINGS_EXTRAS = {
+  panel: {
+    emotionBars: () => '<div id="settings-emotion-bars"></div>',
+    actions: () => `
+      <div class="field"><label>待机动作</label><textarea id="set-enabledActions" placeholder="留空=全部动作，逗号分隔">${formText(Array.isArray(CONFIG.enabledActions) ? CONFIG.enabledActions.join(', ') : '')}</textarea></div>
+      <div class="field"><label>播放顺序</label><textarea id="set-actionOrder" placeholder="留空=随机，逗号分隔">${formText(Array.isArray(CONFIG.actionOrder) ? CONFIG.actionOrder.join(', ') : '')}</textarea></div>`,
+    festival: () => {
+      const festival = getTodayFestival()
+      const disabled = !festival || !CONFIG.holidayEnabled
+      return `
+      <div class="field"><label>节日名称</label><span id="set-festival-label">${festival ? festival.label : '今日无节日'}</span></div>
+      <div class="field"><label>节日祝福</label><button id="set-festival-play" type="button" ${disabled ? 'disabled' : ''} style="padding:6px 10px;border:1px solid #d8d8d8;border-radius:6px;background:${disabled ? '#f0f1f4' : '#f5f6f8'};cursor:${disabled ? 'not-allowed' : 'pointer'}">${festival ? `播放${festival.label}` : '今日无节日'}</button></div>`
+    },
+  },
+  menu: {
+    actions: () => `
+      <div class="ms-field" style="align-items:flex-start"><span>待机动作</span><span id="ms-enabledActionsList" class="ms-list"></span></div>
+      <div style="font-size:12px;color:#888;margin:2px 0 4px">播放顺序：按勾选顺序排列，可用 ↑↓ 调整</div>
+      <div id="ms-orderPreview" class="ms-order-preview"></div>
+      <div class="ms-field" style="align-items:flex-start"><span>可选动作</span><span id="ms-actionOrderList" class="ms-list"></span></div>`,
+    festival: () => {
+      const festival = getTodayFestival()
+      const lunar = getLunarDateParts()
+      const disabled = !festival || !CONFIG.holidayEnabled
+      return `
+      <div id="ms-festival-area" style="margin-top:8px;padding-top:8px;border-top:1px solid #eee">
+        <div style="font-size:13px;font-weight:600;margin-bottom:6px;color:#333">今日节日</div>
+        <div class="ms-field"><span>节日名称</span><strong id="ms-festival-label">${festival ? festival.label : '今日无节日'}</strong></div>
+        <div class="ms-field"><span>今日农历</span><strong>${lunar.month}${lunar.dayText || ''}</strong></div>
+        <div class="ms-field"><span>节日祝福</span><button id="ms-festival-play" type="button" ${disabled ? 'disabled' : ''} style="padding:4px 8px;border:1px solid #d8d8d8;border-radius:6px;background:${disabled ? '#f0f1f4' : '#f5f6f8'};cursor:${disabled ? 'not-allowed' : 'pointer'}">${festival ? `播放${festival.label}` : '今日无节日'}</button></div>
+      </div>`
+    },
+  },
+}
+
+const PANEL_SECTIONS = [
+  { title: '情绪状态', items: ['emotionPace'], extras: ['emotionBars'] },
+  { title: '外观与行为', items: ['petSize', 'moveChance', 'actionDelayMs', 'playbackRate', 'activityLevel', 'reducedMotion', 'walkEnabled'] },
+  { title: '番茄钟', items: ['workMinutes', 'breakMinutes'] },
+  { title: '动作', extras: ['actions'] },
+  { title: '功能', items: ['roastEnabled', 'holidayEnabled', 'weatherCity', 'bubbleMode', 'bubbleStates'] },
+  { title: '语音', items: ['voiceEnabled', 'voiceWakeAutoStart', 'voiceSilenceMs', 'voiceAutoSend', 'voiceAutoRecord', 'wakeWord', 'taskCwd'] },
+  { title: '今日节日', extras: ['festival'] },
+]
+
+const MENU_SECTIONS = [
+  { title: '外观与行为', items: ['petSize', 'moveChance', 'actionDelayMs', 'playbackRate', 'activityLevel', 'reducedMotion', 'walkEnabled', 'emotionPace'] },
+  { title: '番茄钟', items: ['workMinutes', 'breakMinutes'] },
+  { title: '动作', extras: ['actions'] },
+  { title: '功能', items: ['roastEnabled', 'holidayEnabled', 'voiceEnabled', 'voiceWakeNow', 'voiceWakeAutoStart', 'voiceSilenceMs', 'voiceAutoSend', 'voiceAutoRecord', 'wakeWord', 'taskCwd', 'weatherCity', 'bubbleMode', 'bubbleStates'], extras: ['festival'] },
+]
+
+const SETTINGS_VARIANT = {
+  panel: { prefix: 'set', rowClass: 'field', sections: PANEL_SECTIONS },
+  menu: { prefix: 'ms', rowClass: 'ms-field', sections: MENU_SECTIONS },
+}
+
+function formText(value) {
+  return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+}
+
+function settingsFieldId(key, variant) {
+  return `${SETTINGS_VARIANT[variant].prefix}-${key}`
+}
+
+function settingsFieldKeys(variant) {
+  return SETTINGS_VARIANT[variant].sections.flatMap((section) => section.items || [])
+}
+
+/** 单个字段 → 一行 HTML（两种 UI 各自的样式）。 */
+function renderSettingsField(key, variant) {
+  const field = SETTINGS_FIELDS[key]
+  if (!field) return ''
+  const id = settingsFieldId(key, variant)
+  const label = variant === 'menu' ? (field.menuLabel || field.label) : field.label
+  const value = CONFIG[key]
+  const range = field.control === 'range'
+    ? ` min="${field.min}" max="${field.max}" step="${field.step}"`
+    : ''
+  if (variant === 'panel') {
+    if (field.control === 'number') {
+      return `<div class="field"><label>${label}</label><input type="number" id="${id}" min="${field.min}" max="${field.max}" step="${field.step}" value="${value}"></div>`
+    }
+    if (field.control === 'range') {
+      return `<div class="field"><label>${label}</label><input type="range" id="${id}"${range} value="${value}"><span id="${id}-val">${value}${field.suffix || ''}</span></div>`
+    }
+    if (field.control === 'checkbox') {
+      return `<div class="field"><label>${label}</label><span class="checkbox-field"><input type="checkbox" id="${id}" ${value ? 'checked' : ''}> ${field.labelOn || ''}</span></div>`
+    }
+    if (field.control === 'text') {
+      return `<div class="field"><label>${label}</label><input type="text" id="${id}" placeholder="${field.placeholder || ''}" value="${formText(value ?? '')}"></div>`
+    }
+    if (field.control === 'textarea') {
+      return `<div class="field"><label>${label}</label><textarea id="${id}" placeholder="${field.placeholder || ''}">${formText(Array.isArray(value) ? value.join(', ') : (value ?? ''))}</textarea></div>`
+    }
+    const options = field.options.map((option) => `<option value="${option.value}" ${value === option.value ? 'selected' : ''}>${option.label}</option>`).join('')
+    return `<div class="field"><label>${label}</label><select id="${id}">${options}</select></div>`
+  }
+  // 快捷菜单版：枚举用分段按钮（读取时看 container.dataset.value）
+  if (field.control === 'number') {
+    return `<div class="ms-field"><span>${label}</span><input type="number" id="${id}" min="${field.min}" max="${field.max}" step="${field.step}" value="${value}"></div>`
+  }
+  if (field.control === 'range') {
+    return `<div class="ms-field"><span>${label}</span><input type="range" id="${id}"${range} value="${value}"><em id="${id}-val">${value}${field.suffix || ''}</em></div>`
+  }
+  if (field.control === 'checkbox') {
+    return `<label class="ms-check"><input type="checkbox" id="${id}" ${value ? 'checked' : ''}> ${label}</label>`
+  }
+  if (field.control === 'text') {
+    return `<div class="ms-field"><span>${label}</span><input type="text" id="${id}" value="${formText(value ?? '')}" placeholder="${field.placeholder || ''}"></div>`
+  }
+  if (field.control === 'textarea') {
+    return `<div class="ms-field"><span>${label}</span><textarea id="${id}" placeholder="${field.placeholder || ''}">${formText(Array.isArray(value) ? value.join(', ') : (value ?? ''))}</textarea></div>`
+  }
+  return `<div class="ms-field"><span>${label}</span><span id="${id}" class="ms-seg"></span></div>`
+}
+
+function renderSettingsForm(variant) {
+  const config = SETTINGS_VARIANT[variant]
+  const extras = SETTINGS_EXTRAS[variant]
+  return config.sections.map((section, index) => {
+    const rows = (section.items || []).map((key) => {
+      if (SETTINGS_FIELDS[key]) return renderSettingsField(key, variant)
+      const special = SETTINGS_SPECIAL_ROWS[key]
+      return special ? special() : ''
+    }).join('')
+    const extraHtml = (section.extras || []).map((name) => (extras[name] ? extras[name]() : '')).join('')
+    if (variant === 'panel') {
+      return `<div class="settings-section"><h3>${section.title}</h3>${extraHtml}${rows}</div>`
+    }
+    const margin = index === 0 ? '4px 0 6px' : '8px 0 6px'
+    return `<div style="font-size:13px;font-weight:600;margin:${margin};color:#333">${section.title}</div>${rows}${extraHtml}`
+  }).join('')
+}
+
+/**
+ * 分段按钮：选择结果写进 container.dataset.value，
+ * 这样读取和 <select> 一致，不用再把状态藏在闭包里。
+ */
+function renderSegmented(container, name, options, current) {
+  container.dataset.value = current
+  container.innerHTML = ''
+  for (const option of options) {
+    const label = document.createElement('label')
+    label.style.cssText = `display:inline-block;padding:4px 8px;border:1px solid #d8d8d8;border-radius:6px;font-size:12px;cursor:pointer;pointer-events:auto;background:${option.value === current ? '#4a7cff' : '#fff'};color:${option.value === current ? '#fff' : '#333'}`
+    const radio = document.createElement('input')
+    radio.type = 'radio'
+    radio.name = name
+    radio.value = option.value
+    radio.checked = option.value === current
+    radio.style.display = 'none'
+    radio.addEventListener('change', () => {
+      if (radio.checked) renderSegmented(container, name, options, option.value)
+    })
+    label.append(radio, option.label)
+    container.appendChild(label)
+  }
+}
+
+/** 表单渲染后的接线：分段按钮 + range 数值联动。 */
+function mountSettingsControls(root, variant) {
+  for (const key of settingsFieldKeys(variant)) {
+    const field = SETTINGS_FIELDS[key]
+    if (!field) continue
+    const id = settingsFieldId(key, variant)
+    if (field.control === 'select' && variant === 'menu') {
+      const container = root.querySelector(`#${id}`)
+      if (container) {
+        const options = field.options.map((option) => ({
+          value: option.value,
+          label: option.menuLabel || option.label,
+        }))
+        renderSegmented(container, `ms-${key}`, options, CONFIG[key] ?? field.options[0].value)
+      }
+    } else if (field.control === 'range') {
+      const input = root.querySelector(`#${id}`)
+      const output = root.querySelector(`#${id}-val`)
+      if (input && output) input.addEventListener('input', () => { output.textContent = `${input.value}${field.suffix || ''}` })
+    }
+  }
+}
+
+/** 从表单读回配置值：两种 UI 共用，数字按 min/max 夹取。 */
+function readSettingsValues(root, variant) {
+  const values = {}
+  for (const key of settingsFieldKeys(variant)) {
+    const field = SETTINGS_FIELDS[key]
+    if (!field) continue
+    const el = root.querySelector(`#${settingsFieldId(key, variant)}`)
+    if (!el) continue
+    if (field.control === 'checkbox') {
+      values[key] = el.checked
+    } else if (field.control === 'select') {
+      values[key] = variant === 'menu' ? (el.dataset.value || CONFIG[key]) : el.value
+    } else if (field.control === 'textarea') {
+      values[key] = field.parse === 'list' ? parseList(el.value) : el.value
+    } else if (field.control === 'number' || field.control === 'range') {
+      const raw = Number(el.value)
+      let next = Number.isFinite(raw) ? raw : Number(CONFIG[key])
+      if (!Number.isFinite(next)) next = field.min ?? 0
+      if (field.min !== undefined) next = Math.max(field.min, next)
+      if (field.max !== undefined) next = Math.min(field.max, next)
+      if (field.parse === 'round10') next = Math.round(next / 10) * 10
+      values[key] = next
+    } else {
+      const text = String(el.value ?? '').trim()
+      values[key] = text || field.fallback || ''
+    }
+  }
+  return values
+}
+
+/** 落库：改 CONFIG、应用到运行中的播放器、写回宿主。两种 UI 只有这里一份。 */
+async function applySettingsValues(values, options = {}) {
+  Object.assign(CONFIG, values)
+  if (typeof values.playbackRate === 'number') {
+    for (const video of [videoA, videoB]) {
+      if (video) video.playbackRate = values.playbackRate
+    }
+  }
+  applySize()
+  if (typeof values.wakeWord === 'string' && values.wakeWord) window.petBridge.setWakeWord(values.wakeWord)
+  if (values.voiceEnabled === false && wakeWordEnabled) {
+    window.petBridge.toggleWakeWord()
+    wakeWordEnabled = false
+  }
+  if (values.holidayEnabled === true) maybeAutoPlayFestival()
+  else if (values.holidayEnabled === false) stopFestivalPlayback()
+  // 写回宿主并检查结果：失败时明确提示（issue #5：以前只 console.error，界面上看不出来）。
+  const result = await window.petBridge.saveConfig(values)
+  if (result && result.ok === false) {
+    showManualBubble('保存失败', `宿主拒绝写入配置：${result.error || '未知原因'}`, 6000)
+    return
+  }
+  if (options.onDone) options.onDone()
+}
+
 function renderSettingsPanelContent() {
-  const bubbleStatesText = Array.isArray(CONFIG.bubbleStates) ? CONFIG.bubbleStates.join(', ') : ''
-  const todayFestival = getTodayFestival()
-  const festivalButtonLabel = todayFestival ? `播放${todayFestival.label}` : '今日无节日'
-  const festivalButtonDisabled = !todayFestival || !CONFIG.holidayEnabled
   settingsPanel.innerHTML = `
     <h2>🐳 Better DSH Pet 设置</h2>
-    <div class="settings-section">
-      <h3>情绪状态</h3>
-      <div id="settings-emotion-bars"></div>
-    </div>
-    <div class="settings-section">
-      <h3>外观与行为</h3>
-      <div class="field"><label>宠物宽度</label><input type="number" id="set-petSize" min="100" max="1000" step="10" value="${CONFIG.petSize}"></div>
-      <div class="field"><label>移动频繁度</label><input type="range" id="set-moveChance" min="0" max="100" step="1" value="${CONFIG.moveChance}"><span id="set-moveChance-val">${CONFIG.moveChance}%</span></div>
-      <div class="field"><label>动作间隔</label><input type="range" id="set-actionDelayMs" min="0" max="5000" step="100" value="${CONFIG.actionDelayMs}"><span id="set-actionDelayMs-val">${CONFIG.actionDelayMs}ms</span></div>
-      <div class="field"><label>播放速度</label><input type="range" id="set-playbackRate" min="1" max="2" step="0.1" value="${CONFIG.playbackRate}"><span id="set-playbackRate-val">${CONFIG.playbackRate}x</span></div>
-      <div class="field"><label>活跃程度</label><select id="set-activityLevel">
-        <option value="quiet" ${CONFIG.activityLevel === 'quiet' ? 'selected' : ''}>安静</option>
-        <option value="normal" ${CONFIG.activityLevel === 'normal' ? 'selected' : ''}>标准</option>
-        <option value="lively" ${CONFIG.activityLevel === 'lively' ? 'selected' : ''}>活泼</option>
-      </select></div>
-      <div class="field"><label>减少动态</label><span class="checkbox-field"><input type="checkbox" id="set-reducedMotion" ${CONFIG.reducedMotion ? 'checked' : ''}> 开启</span></div>
-      <div class="field"><label>允许行走</label><span class="checkbox-field"><input type="checkbox" id="set-walkEnabled" ${CONFIG.walkEnabled ? 'checked' : ''}> 开启</span></div>
-    </div>
-    <div class="settings-section">
-      <h3>番茄钟</h3>
-      <div class="field"><label>工作时长</label><input type="number" id="set-workMinutes" min="1" max="120" step="1" value="${CONFIG.workMinutes}"></div>
-      <div class="field"><label>休息时长</label><input type="number" id="set-breakMinutes" min="1" max="60" step="1" value="${CONFIG.breakMinutes}"></div>
-    </div>
-    <div class="settings-section">
-      <h3>动作</h3>
-      <div class="field"><label>待机动作</label><textarea id="set-enabledActions" placeholder="留空=全部动作，逗号分隔">${Array.isArray(CONFIG.enabledActions) ? CONFIG.enabledActions.join(', ') : ''}</textarea></div>
-      <div class="field"><label>播放顺序</label><textarea id="set-actionOrder" placeholder="留空=随机，逗号分隔">${Array.isArray(CONFIG.actionOrder) ? CONFIG.actionOrder.join(', ') : ''}</textarea></div>
-    </div>
-    <div class="settings-section">
-      <h3>功能</h3>
-      <div class="field"><label>自动吐槽</label><span class="checkbox-field"><input type="checkbox" id="set-roastEnabled" ${CONFIG.roastEnabled ? 'checked' : ''}> 开启</span></div>
-      <div class="field"><label>节日祝福</label><span class="checkbox-field"><input type="checkbox" id="set-holidayEnabled" ${CONFIG.holidayEnabled ? 'checked' : ''}> 开启</span></div>
-      <div class="field"><label>默认天气城市</label><input type="text" id="set-weatherCity" placeholder="如：北京（留空=自动定位）" value="${CONFIG.weatherCity || ''}"></div>
-      <div class="field"><label>气泡模式</label><select id="set-bubbleMode">
-        <option value="always" ${CONFIG.bubbleMode === 'always' ? 'selected' : ''}>常驻显示</option>
-        <option value="hidden" ${CONFIG.bubbleMode === 'hidden' ? 'selected' : ''}>完全隐藏</option>
-        <option value="custom" ${CONFIG.bubbleMode === 'custom' ? 'selected' : ''}>自定义</option>
-      </select></div>
-      <div class="field"><label>自定义气泡状态</label><textarea id="set-bubbleStates" placeholder="如 SUCCESS,ERROR,WAITING">${bubbleStatesText}</textarea></div>
-    </div>
-    <div class="settings-section" id="settings-festival-section">
-      <h3>今日节日</h3>
-      <div class="field"><label>节日名称</label><span id="set-festival-label">${todayFestival ? todayFestival.label : '今日无节日'}</span></div>
-      <div class="field"><label>节日祝福</label><button id="set-festival-play" type="button" ${festivalButtonDisabled ? 'disabled' : ''} style="padding:6px 10px;border:1px solid #d8d8d8;border-radius:6px;background:${festivalButtonDisabled ? '#f0f1f4' : '#f5f6f8'};cursor:${festivalButtonDisabled ? 'not-allowed' : 'pointer'}">${festivalButtonLabel}</button></div>
-    </div>
+    ${renderSettingsForm('panel')}
     <div class="actions">
       <button id="settings-save">保存</button>
       <button id="settings-close" class="secondary">关闭</button>
     </div>
   `
   renderEmotionBars(settingsPanel.querySelector('#settings-emotion-bars'))
-
-  const bindRange = (id, valId, suffix) => {
-    const input = settingsPanel.querySelector(id)
-    const output = settingsPanel.querySelector(valId)
-    input.addEventListener('input', () => { output.textContent = `${input.value}${suffix}` })
-  }
-  bindRange('#set-moveChance', '#set-moveChance-val', '%')
-  bindRange('#set-actionDelayMs', '#set-actionDelayMs-val', 'ms')
-  bindRange('#set-playbackRate', '#set-playbackRate-val', 'x')
-
+  mountSettingsControls(settingsPanel, 'panel')
   settingsPanel.querySelector('#settings-close').addEventListener('click', closeSettings)
   settingsPanel.querySelector('#settings-save').addEventListener('click', saveSettingsPanel)
   settingsPanel.querySelector('#set-festival-play').addEventListener('click', () => {
@@ -1420,46 +1755,11 @@ function updateSettingsFestivalSection() {
 }
 
 function saveSettingsPanel() {
-  const val = (id) => settingsPanel.querySelector(id)
-  const number = (id, fallback, min, max) => {
-    const raw = Number(val(id).value)
-    return Math.min(max, Math.max(min, Number.isFinite(raw) ? raw : fallback))
-  }
-  const petSize = Math.round(number('#set-petSize', CONFIG.petSize, 100, 1000) / 10) * 10
-  const moveChance = number('#set-moveChance', CONFIG.moveChance, 0, 100)
-  const actionDelayMs = number('#set-actionDelayMs', CONFIG.actionDelayMs, 0, 5000)
-  const playbackRate = number('#set-playbackRate', CONFIG.playbackRate, 1, 2)
-  const activityLevel = val('#set-activityLevel').value
-  const reducedMotion = val('#set-reducedMotion').checked
-  const walkEnabled = val('#set-walkEnabled').checked
-  const workMinutes = number('#set-workMinutes', CONFIG.workMinutes, 1, 120)
-  const breakMinutes = number('#set-breakMinutes', CONFIG.breakMinutes, 1, 60)
-  const roastEnabled = val('#set-roastEnabled').checked
-  const holidayEnabled = val('#set-holidayEnabled').checked
-  const weatherCity = val('#set-weatherCity').value.trim()
-  const bubbleMode = val('#set-bubbleMode').value
-  const bubbleStates = parseList(val('#set-bubbleStates').value)
-  const enabledActions = parseList(val('#set-enabledActions').value)
-  const actionOrder = parseList(val('#set-actionOrder').value)
-
-  Object.assign(CONFIG, {
-    petSize, moveChance, actionDelayMs, playbackRate, activityLevel,
-    reducedMotion, walkEnabled, workMinutes, breakMinutes, roastEnabled,
-    holidayEnabled, weatherCity,
-    bubbleMode, bubbleStates, enabledActions, actionOrder,
-  })
-  for (const video of [videoA, videoB]) {
-    if (video) video.playbackRate = playbackRate
-  }
-  applySize()
-  window.petBridge.saveConfig({
-    petSize, moveChance, actionDelayMs, playbackRate, activityLevel,
-    reducedMotion, walkEnabled, workMinutes, breakMinutes, roastEnabled,
-    holidayEnabled, weatherCity,
-    bubbleMode, bubbleStates, enabledActions, actionOrder,
-  })
-  if (holidayEnabled) maybeAutoPlayFestival()
-  closeSettings()
+  const values = readSettingsValues(settingsPanel, 'panel')
+  // 动作/播放顺序在面板版是逗号分隔文本，不在字段表里，单独读。
+  values.enabledActions = parseList(settingsPanel.querySelector('#set-enabledActions').value)
+  values.actionOrder = parseList(settingsPanel.querySelector('#set-actionOrder').value)
+  applySettingsValues(values, { onDone: closeSettings })
 }
 
 function openSettings() {
@@ -1470,7 +1770,7 @@ function openSettings() {
     settingsFestivalTimer = setInterval(updateSettingsFestivalSection, 60 * 1000)
     settingsFestivalTimer.unref?.()
   }
-  window.petBridge.setIgnoreMouse(false)
+  sendIgnoreMouse(false)
 }
 
 function closeSettings() {
@@ -1597,7 +1897,7 @@ function openChat() {
   chatPanel.style.top = Math.max(0, Math.round((window.innerHeight - 520) / 2)) + 'px'
   chatPanel.style.transform = 'none'
   chatPanel.classList.add('visible')
-  window.petBridge.setIgnoreMouse(false)
+  sendIgnoreMouse(false)
 }
 function closeChat() {
   chatPanel.classList.remove('visible')
@@ -1622,6 +1922,9 @@ async function sendChatText(content) {
   // 连续对话：回复播完后自动开始听下一句
   if (CONFIG.voiceAutoRecord !== false && CONFIG.voiceEnabled !== false && chatPanel.classList.contains('visible') && !senseRecording) {
     setTimeout(async () => {
+      // 排定时聊天窗是开着的，但 800ms 内可能已经被关掉；触发时复查，否则录音会
+      // 在没有 🎤 按钮的情况下一直采集下去。
+      if (!chatPanel.classList.contains('visible')) return
       try {
         await startSenseRecording()
         if (chatAppendMsg) chatAppendMsg('pet', '我在，请说~')
@@ -1714,14 +2017,13 @@ function executeAction(action, args = {}) {
       return true
     case 'move_pet': {
       const position = args.position || 'left'
-      const minX = -(HIT_BOX.x0 / 640 * size)
-      const maxX = window.innerWidth - (HIT_BOX.x1 / 640 * size)
-      const maxY = window.innerHeight - size * 9 / 16
-      if (position === 'left') petPos.x = minX
-      else if (position === 'right') petPos.x = maxX
-      else if (position === 'center') petPos.x = Math.max(minX, Math.min(maxX, (window.innerWidth - size) / 2))
-      else if (position === 'top') petPos.y = 0
-      else if (position === 'bottom') petPos.y = maxY
+      // 挪到“宠物当前所在屏幕”的对应边缘（多屏下不再固定用主屏尺寸）。
+      const bounds = boundsFor(activeScreen())
+      if (position === 'left') petPos.x = bounds.minX
+      else if (position === 'right') petPos.x = bounds.maxX
+      else if (position === 'center') petPos.x = Math.max(bounds.minX, Math.min(bounds.maxX, bounds.minX + (bounds.maxX - bounds.minX) / 2))
+      else if (position === 'top') petPos.y = bounds.minY
+      else if (position === 'bottom') petPos.y = bounds.maxY
       applyPetPosition()
       showManualBubble('好的，我挪过去~', position, 2000)
       return true
@@ -1826,9 +2128,13 @@ async function startSenseRecording() {
   let lastVoice = 0
   const startTime = Date.now()
   let autoStopped = false
+  // 最长录音时长：完全静音时 hasVoice 永远不会置真，没有这条兜底麦克风会一直开着。
+  const MAX_RECORD_MS = 15000
+  // 4096 帧 @16kHz ≈ 256ms/块，按上限反推最多留多少块（避免 buffer 无上限膨胀到 IPC 上限）。
+  const MAX_CHUNKS = Math.ceil((16000 * (MAX_RECORD_MS / 1000)) / 4096) + 4
   scriptNode.onaudioprocess = (event) => {
     const data = event.inputBuffer.getChannelData(0)
-    senseChunks.push(new Float32Array(data))
+    if (senseChunks.length < MAX_CHUNKS) senseChunks.push(new Float32Array(data))
     let sum = 0
     for (let i = 0; i < data.length; i++) sum += data[i] * data[i]
     const rms = Math.sqrt(sum / data.length)
@@ -1836,9 +2142,13 @@ async function startSenseRecording() {
       hasVoice = true
       lastVoice = Date.now()
     }
-    // 自动断句：检测到人声后，静音超过设定时长自动停止并转写
+    // 自动断句：检测到人声后，静音超过设定时长自动停止并转写；
+    // 另外无论有没有人声，超过 MAX_RECORD_MS 一律停止。
+    const elapsed = Date.now() - startTime
     const silenceMs = CONFIG.voiceSilenceMs || 1200
-    if (hasVoice && !autoStopped && Date.now() - lastVoice > silenceMs && Date.now() - startTime > 800) {
+    const silentTooLong = hasVoice && elapsed > 800 && Date.now() - lastVoice > silenceMs
+    const tooLong = elapsed > MAX_RECORD_MS
+    if (!autoStopped && (silentTooLong || tooLong)) {
       autoStopped = true
       scriptNode.onaudioprocess = null
       setTimeout(() => {
@@ -1935,94 +2245,15 @@ function renderSettingsPage() {
     menuPage = 'main'
     showMenu(lastMenuPos.x, lastMenuPos.y)
   })
-  const bubbleStatesText = Array.isArray(CONFIG.bubbleStates) ? CONFIG.bubbleStates.join(', ') : ''
-  const todayFestival = getTodayFestival()
-  const todayLunar = getLunarDateParts()
-  const festivalButtonLabel = todayFestival ? `播放${todayFestival.label}` : '今日无节日'
-  const festivalButtonDisabled = !todayFestival || !CONFIG.holidayEnabled
-  let activityLevel = CONFIG.activityLevel
-  let bubbleMode = CONFIG.bubbleMode
   let enabledActions = CONFIG.enabledActions.length ? CONFIG.enabledActions.slice() : ACTS.slice()
-  let actionOrder = CONFIG.actionOrder.filter((name) => ACTS.includes(name))
+  let actionOrder = CONFIG.actionOrder.filter((name) => ORDERED_ACTIONS.includes(name))
 
   const form = document.createElement('div')
   form.style.cssText = 'min-width:320px;padding:2px 2px 6px;pointer-events:auto'
-  form.innerHTML = `
-    <div style="font-size:13px;font-weight:600;margin:4px 0 6px;color:#333">外观与行为</div>
-    <div class="ms-field"><span>宠物宽度</span><input type="number" id="ms-petSize" min="100" max="1000" step="10" value="${CONFIG.petSize}"></div>
-    <div class="ms-field"><span>移动频繁度</span><input type="range" id="ms-moveChance" min="0" max="100" step="1" value="${CONFIG.moveChance}"><em id="ms-moveChance-val">${CONFIG.moveChance}%</em></div>
-    <div class="ms-field"><span>空闲动作间隔</span><input type="range" id="ms-actionDelayMs" min="0" max="5000" step="100" value="${CONFIG.actionDelayMs}"><em id="ms-actionDelayMs-val">${CONFIG.actionDelayMs}ms</em></div>
-    <div class="ms-field"><span>播放速度</span><input type="range" id="ms-playbackRate" min="1" max="2" step="0.1" value="${CONFIG.playbackRate}"><em id="ms-playbackRate-val">${CONFIG.playbackRate}x</em></div>
-    <div class="ms-field"><span>活跃程度</span><span id="ms-activityLevel" class="ms-seg"></span></div>
-    <label class="ms-check"><input type="checkbox" id="ms-reducedMotion" ${CONFIG.reducedMotion ? 'checked' : ''}> 减少动态</label>
-    <label class="ms-check"><input type="checkbox" id="ms-walkEnabled" ${CONFIG.walkEnabled ? 'checked' : ''}> 允许行走</label>
-    <div style="font-size:13px;font-weight:600;margin:8px 0 6px;color:#333">番茄钟</div>
-    <div class="ms-field"><span>工作时长</span><input type="number" id="ms-workMinutes" min="1" max="120" step="1" value="${CONFIG.workMinutes}"></div>
-    <div class="ms-field"><span>休息时长</span><input type="number" id="ms-breakMinutes" min="1" max="60" step="1" value="${CONFIG.breakMinutes}"></div>
-    <div style="font-size:13px;font-weight:600;margin:8px 0 6px;color:#333">动作</div>
-    <div class="ms-field" style="align-items:flex-start"><span>待机动作</span><span id="ms-enabledActionsList" class="ms-list"></span></div>
-    <div style="font-size:12px;color:#888;margin:2px 0 4px">播放顺序：按勾选顺序排列，可用 ↑↓ 调整</div>
-    <div id="ms-orderPreview" class="ms-order-preview"></div>
-    <div class="ms-field" style="align-items:flex-start"><span>可选动作</span><span id="ms-actionOrderList" class="ms-list"></span></div>
-    <div style="font-size:13px;font-weight:600;margin:8px 0 6px;color:#333">功能</div>
-    <label class="ms-check"><input type="checkbox" id="ms-roastEnabled" ${CONFIG.roastEnabled ? 'checked' : ''}> 自动吐槽</label>
-    <label class="ms-check"><input type="checkbox" id="ms-holidayEnabled" ${CONFIG.holidayEnabled ? 'checked' : ''}> 节日祝福</label>
-    <label class="ms-check"><input type="checkbox" id="ms-voiceEnabled" ${CONFIG.voiceEnabled !== false ? 'checked' : ''}> 启用语音功能（麦克风）</label>
-    <label class="ms-check"><input type="checkbox" id="ms-voiceWakeNow" ${wakeWordEnabled ? 'checked' : ''}> 开启语音唤醒（麦克风，立即生效）</label>
-    <label class="ms-check"><input type="checkbox" id="ms-voiceWakeAutoStart" ${CONFIG.voiceWakeAutoStart ? 'checked' : ''}> 启动时自动开启语音唤醒</label>
-    <div class="ms-field"><span>断句静音</span><input type="range" id="ms-voiceSilenceMs" min="300" max="5000" step="100" value="${CONFIG.voiceSilenceMs}"><em id="ms-voiceSilenceMs-val">${CONFIG.voiceSilenceMs}ms</em></div>
-    <label class="ms-check"><input type="checkbox" id="ms-voiceAutoSend" ${CONFIG.voiceAutoSend !== false ? 'checked' : ''}> 语音识别后自动发送</label>
-    <label class="ms-check"><input type="checkbox" id="ms-voiceAutoRecord" ${CONFIG.voiceAutoRecord !== false ? 'checked' : ''}> 闲聊时说“大肥鱼”自动录音</label>
-    <div class="ms-field"><span>唤醒词</span><input type="text" id="ms-wakeWord" value="${CONFIG.wakeWord}" placeholder="例如：大肥鱼"></div>
-    <div class="ms-field"><span>任务目录</span><input type="text" id="ms-taskCwd" value="${CONFIG.taskCwd || ''}" placeholder="留空=用户主目录"></div>
-    <div class="ms-field"><span>天气城市</span><input type="text" id="ms-weatherCity" value="${CONFIG.weatherCity || ''}" placeholder="留空=自动定位"></div>
-    <div class="ms-field"><span>气泡模式</span><span id="ms-bubbleMode" class="ms-seg"></span></div>
-    <div class="ms-field"><span>气泡状态</span><textarea id="ms-bubbleStates" placeholder="SUCCESS,ERROR,WAITING">${bubbleStatesText}</textarea></div>
-    <div id="ms-festival-area" style="margin-top:8px;padding-top:8px;border-top:1px solid #eee">
-      <div style="font-size:13px;font-weight:600;margin-bottom:6px;color:#333">今日节日</div>
-      <div class="ms-field"><span>节日名称</span><strong id="ms-festival-label">${todayFestival ? todayFestival.label : '今日无节日'}</strong></div>
-      <div class="ms-field"><span>今日农历</span><strong>${todayLunar.month}${todayLunar.dayText || ''}</strong></div>
-      <div class="ms-field"><span>节日祝福</span><button id="ms-festival-play" type="button" ${festivalButtonDisabled ? 'disabled' : ''} style="padding:4px 8px;border:1px solid #d8d8d8;border-radius:6px;background:${festivalButtonDisabled ? '#f0f1f4' : '#f5f6f8'};cursor:${festivalButtonDisabled ? 'not-allowed' : 'pointer'}">${festivalButtonLabel}</button></div>
-    </div>
-  `
+  form.innerHTML = renderSettingsForm('menu')
   menuEl.appendChild(form)
 
-  const bindRange = (id, valId, suffix) => {
-    const input = form.querySelector(id)
-    const output = form.querySelector(valId)
-    input.addEventListener('input', () => { output.textContent = `${input.value}${suffix}` })
-  }
-  bindRange('#ms-moveChance', '#ms-moveChance-val', '%')
-  bindRange('#ms-actionDelayMs', '#ms-actionDelayMs-val', 'ms')
-  bindRange('#ms-playbackRate', '#ms-playbackRate-val', 'x')
-  bindRange('#ms-voiceSilenceMs', '#ms-voiceSilenceMs-val', 'ms')
-
-  const renderSeg = (container, name, options, current, onChange) => {
-    container.innerHTML = ''
-    for (const option of options) {
-      const label = document.createElement('label')
-      label.style.cssText = `display:inline-block;padding:4px 8px;border:1px solid #d8d8d8;border-radius:6px;font-size:12px;cursor:pointer;pointer-events:auto;background:${option.value === current ? '#4a7cff' : '#fff'};color:${option.value === current ? '#fff' : '#333'}`
-      const radio = document.createElement('input')
-      radio.type = 'radio'
-      radio.name = name
-      radio.value = option.value
-      radio.checked = option.value === current
-      radio.style.display = 'none'
-      radio.addEventListener('change', () => {
-        if (radio.checked) {
-          onChange(option.value)
-          renderSeg(container, name, options, option.value, onChange)
-        }
-      })
-      label.append(radio, option.label)
-      container.appendChild(label)
-    }
-  }
-  renderSeg(form.querySelector('#ms-activityLevel'), 'ms-activity', [
-    { value: 'quiet', label: '安静' },
-    { value: 'normal', label: '标准' },
-    { value: 'lively', label: '活泼' },
-  ], activityLevel, (value) => { activityLevel = value })
+  mountSettingsControls(form, 'menu')
 
   const enabledListEl = form.querySelector('#ms-enabledActionsList')
   const renderEnabledList = () => {
@@ -2102,7 +2333,7 @@ function renderSettingsPage() {
   }
   const renderOrderList = () => {
     orderListEl.innerHTML = ''
-    for (const name of ACTS) {
+    for (const name of ORDERED_ACTIONS) {
       const label = document.createElement('label')
       label.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;padding:2px 0;cursor:pointer'
       const checkbox = document.createElement('input')
@@ -2122,20 +2353,17 @@ function renderSettingsPage() {
   }
   renderOrder()
 
-  renderSeg(form.querySelector('#ms-bubbleMode'), 'ms-bubble', [
-    { value: 'always', label: '常驻' },
-    { value: 'hidden', label: '隐藏' },
-    { value: 'custom', label: '自定义' },
-  ], bubbleMode, (value) => { bubbleMode = value })
-
   const voiceWakeNow = form.querySelector('#ms-voiceWakeNow')
-  voiceWakeNow.addEventListener('change', () => {
-    window.petBridge.toggleWakeWord()
-    wakeWordEnabled = voiceWakeNow.checked
-    showManualBubble(voiceWakeNow.checked ? '语音唤醒已开启' : '语音唤醒已关闭', voiceWakeNow.checked ? '说“大肥鱼+指令”' : '', 2500)
-  })
+  if (voiceWakeNow) {
+    voiceWakeNow.addEventListener('change', () => {
+      window.petBridge.toggleWakeWord()
+      wakeWordEnabled = voiceWakeNow.checked
+      showManualBubble(voiceWakeNow.checked ? '语音唤醒已开启' : '语音唤醒已关闭', voiceWakeNow.checked ? '说“大肥鱼+指令”' : '', 2500)
+    })
+  }
   const festivalPlayButton = form.querySelector('#ms-festival-play')
-  if (todayFestival && festivalPlayButton && !festivalButtonDisabled) {
+  const todayFestival = getTodayFestival()
+  if (todayFestival && festivalPlayButton && CONFIG.holidayEnabled) {
     festivalPlayButton.addEventListener('click', () => {
       menuEl.classList.remove('visible')
       updateClickThrough()
@@ -2144,72 +2372,16 @@ function renderSettingsPage() {
   }
 
   addMenuButton('保存', () => {
-    const val = (id) => form.querySelector(id)
-    const number = (id, fallback, min, max) => {
-      const raw = Number(val(id).value)
-      return Math.min(max, Math.max(min, Number.isFinite(raw) ? raw : fallback))
-    }
-    const petSize = Math.round(number('#ms-petSize', CONFIG.petSize, 100, 1000) / 10) * 10
-    const moveChance = number('#ms-moveChance', CONFIG.moveChance, 0, 100)
-    const actionDelayMs = number('#ms-actionDelayMs', CONFIG.actionDelayMs, 0, 5000)
-    const playbackRate = number('#ms-playbackRate', CONFIG.playbackRate, 1, 2)
-    const reducedMotion = val('#ms-reducedMotion').checked
-    const walkEnabled = val('#ms-walkEnabled').checked
-    const workMinutes = number('#ms-workMinutes', CONFIG.workMinutes, 1, 120)
-    const breakMinutes = number('#ms-breakMinutes', CONFIG.breakMinutes, 1, 60)
-    const roastEnabled = val('#ms-roastEnabled').checked
-    const holidayEnabled = val('#ms-holidayEnabled').checked
-    const wakeWord = val('#ms-wakeWord').value.trim() || '大肥鱼'
-    const taskCwd = val('#ms-taskCwd').value.trim()
-    const weatherCity = val('#ms-weatherCity').value.trim()
-    const voiceEnabled = val('#ms-voiceEnabled').checked
-    const voiceWakeAutoStart = val('#ms-voiceWakeAutoStart').checked
-    const voiceSilenceMs = number('#ms-voiceSilenceMs', CONFIG.voiceSilenceMs, 300, 5000)
-    const voiceAutoSend = val('#ms-voiceAutoSend').checked
-    const voiceAutoRecord = val('#ms-voiceAutoRecord').checked
-    const bubbleStates = parseList(val('#ms-bubbleStates').value)
-    const finalEnabledActions = enabledActions.length === ACTS.length ? [] : enabledActions.slice()
-    const finalActionOrder = actionOrder.slice()
-    Object.assign(CONFIG, {
-      petSize, moveChance, actionDelayMs, playbackRate, activityLevel,
-      reducedMotion, walkEnabled, workMinutes, breakMinutes, roastEnabled,
-      holidayEnabled,
-      wakeWord,
-      taskCwd,
-      weatherCity,
-      voiceEnabled,
-      voiceWakeAutoStart,
-      voiceSilenceMs,
-      voiceAutoSend,
-      voiceAutoRecord,
-      bubbleMode, bubbleStates, enabledActions: finalEnabledActions, actionOrder: finalActionOrder,
+    const values = readSettingsValues(form, 'menu')
+    // 快捷菜单用勾选列表编辑动作，空列表等价于“全部动作”，保持原语义。
+    values.enabledActions = enabledActions.length === ACTS.length ? [] : enabledActions.slice()
+    values.actionOrder = actionOrder.slice()
+    applySettingsValues(values, {
+      onDone: () => {
+        menuPage = 'main'
+        showMenu(lastMenuPos.x, lastMenuPos.y)
+      },
     })
-    if (!voiceEnabled && wakeWordEnabled) {
-      window.petBridge.toggleWakeWord()
-      wakeWordEnabled = false
-    }
-    for (const video of [videoA, videoB]) {
-      if (video) video.playbackRate = playbackRate
-    }
-    applySize()
-    window.petBridge.saveConfig({
-      petSize, moveChance, actionDelayMs, playbackRate, activityLevel,
-      reducedMotion, walkEnabled, workMinutes, breakMinutes, roastEnabled,
-      holidayEnabled,
-      wakeWord,
-      taskCwd,
-      weatherCity,
-      voiceEnabled,
-      voiceWakeAutoStart,
-      voiceSilenceMs,
-      voiceAutoSend,
-      voiceAutoRecord,
-      bubbleMode, bubbleStates, enabledActions: finalEnabledActions, actionOrder: finalActionOrder,
-    })
-    window.petBridge.setWakeWord(wakeWord)
-    if (holidayEnabled) maybeAutoPlayFestival()
-    menuPage = 'main'
-    showMenu(lastMenuPos.x, lastMenuPos.y)
   })
   addMenuButton('返回', () => {
     menuPage = 'main'
@@ -2304,6 +2476,17 @@ function renderMainMenu() {
     menuEl.classList.remove('visible')
     updateClickThrough()
     openChat()
+  })
+  addMenuButton('看一眼屏幕', () => {
+    menuEl.classList.remove('visible')
+    updateClickThrough()
+    showManualBubble('让我看看…', '正在截图', 90000)
+    void window.petBridge.lookScreen().then((result) => {
+      const reply = (result && (result.reply || result.error)) || '没看清楚…'
+      showManualBubble(reply, '', 10000)
+    }).catch(() => {
+      showManualBubble('看不了，等会儿再试~', '', 4000)
+    })
   })
   addMenuButton(forceClickThrough ? '关闭鼠标穿透' : '开启鼠标穿透', () => {
     const next = !forceClickThrough
@@ -2615,17 +2798,20 @@ function applyStatus(incoming) {
     CONFIG.enabledActions = Array.isArray(incoming.config.enabledActions) ? incoming.config.enabledActions : []
     CONFIG.actionOrder = Array.isArray(incoming.config.actionOrder) ? incoming.config.actionOrder : []
     CONFIG.petSize = Number(incoming.config.petSize) || CONFIG.petSize
-    CONFIG.moveChance = Number(incoming.config.moveChance) ?? CONFIG.moveChance
-    CONFIG.actionDelayMs = Number(incoming.config.actionDelayMs) ?? CONFIG.actionDelayMs
+    CONFIG.moveChance = finiteNumber(incoming.config.moveChance, CONFIG.moveChance)
+    CONFIG.actionDelayMs = finiteNumber(incoming.config.actionDelayMs, CONFIG.actionDelayMs)
     CONFIG.playbackRate = Number(incoming.config.playbackRate) || CONFIG.playbackRate
     CONFIG.voiceEnabled = incoming.config.voiceEnabled !== false
     CONFIG.voiceWakeAutoStart = incoming.config.voiceWakeAutoStart === true
-    CONFIG.voiceSilenceMs = Number(incoming.config.voiceSilenceMs) ?? CONFIG.voiceSilenceMs
+    CONFIG.voiceSilenceMs = finiteNumber(incoming.config.voiceSilenceMs, CONFIG.voiceSilenceMs)
     CONFIG.voiceAutoSend = incoming.config.voiceAutoSend !== false
     CONFIG.voiceAutoRecord = incoming.config.voiceAutoRecord !== false
     CONFIG.holidayEnabled = incoming.config.holidayEnabled === true
+    CONFIG.emotionPace = incoming.config.emotionPace || CONFIG.emotionPace
     CONFIG.wakeWord = incoming.config.wakeWord || CONFIG.wakeWord
-    CONFIG.taskCwd = incoming.config.taskCwd || CONFIG.taskCwd
+    CONFIG.taskCwd = incoming.config.taskCwd ?? CONFIG.taskCwd
+    // 之前漏了 weatherCity，导致「默认天气城市」在设置页里永远显示为空。
+    CONFIG.weatherCity = incoming.config.weatherCity ?? CONFIG.weatherCity
     CONFIG.scale = Number(incoming.config.scale) || CONFIG.scale
     if (!CONFIG.holidayEnabled) stopFestivalPlayback()
     // 播放速度变化立即作用到当前/备用视频。
@@ -2691,16 +2877,17 @@ function applyStatus(incoming) {
     return
   }
 
-  if (incoming.tasks && incoming.tasks.length >= 2) {
-    tasks = incoming.tasks
-  } else if (incoming.tasks) {
+  if (incoming.tasks) {
     tasks = incoming.tasks
   }
 
   const nextState = incoming.state || 'IDLE'
-  if (nextState !== currentState) {
+  const sorting = nextState === 'THINKING' && incoming.phase === 'tool-result'
+  const phaseChanged = nextState === 'THINKING' && sorting !== (status.phase === 'tool-result')
+  if (nextState !== currentState || phaseChanged) {
     applyStateMessage({
       state: nextState,
+      phase: incoming.phase,
       message: incoming.message,
       detail: incoming.detail,
       project: incoming.project,
@@ -2714,9 +2901,10 @@ function applyStatus(incoming) {
       state: nextState,
       message: incoming.message ?? status.message,
       detail: incoming.detail ?? status.detail,
-      project: incoming.project ?? status.project,
-      task: incoming.task ?? status.task,
-      progress: incoming.progress ?? status.progress,
+      phase: incoming.phase,
+      project: incoming.project,
+      task: incoming.task,
+      progress: incoming.progress,
     }
     updateBubble()
   }
@@ -2748,6 +2936,7 @@ async function handleVoiceCommand(text) {
     openChat()
     if (CONFIG.voiceAutoRecord !== false && CONFIG.voiceEnabled !== false && !senseRecording) {
       setTimeout(async () => {
+        if (!chatPanel.classList.contains('visible')) return
         try {
           await startSenseRecording()
           if (chatAppendMsg) chatAppendMsg('pet', '我在，请说~')
@@ -2806,6 +2995,20 @@ window.petBridge.onStatus((status) => {
   applyStatus(status)
 })
 
+window.petBridge.onScreens?.((payload) => {
+  // 副屏插拔 / 分辨率变化：宿主重建画布后推送新的屏幕坐标表，把宠物夹回可见屏幕。
+  const list = Array.isArray(payload?.screens)
+    ? payload.screens.filter((item) => item && Number(item.width) > 0 && Number(item.height) > 0)
+    : []
+  if (!list.length) return
+  screens = list
+  const next = clampAcrossScreens(petPos.x, petPos.y)
+  petPos.x = next.x
+  petPos.y = next.y
+  applyPetPosition()
+  updateClickThrough()
+})
+
 window.petBridge.onVoiceResult(handleVoiceCommand)
 window.petBridge.onDictationResult(handleDictationResult)
 window.petBridge.onUpdateResult(handleUpdateResult)
@@ -2825,15 +3028,22 @@ updateClickThrough()
 maybeAutoPlayFestival()
 
 // 情绪缓慢变化：空闲会越来越无聊/疲惫，工作会消耗精力。
+// 节奏由设置项 emotionPace（缓慢/标准/快速）缩放，默认「缓慢」，比 0.3.6 慢约一个数量级。
+function emotionPaceScale() {
+  return EMOTION_PACE_SCALE[CONFIG.emotionPace] ?? EMOTION_PACE_SCALE.normal
+}
+
 setInterval(() => {
-  if (currentState === 'IDLE') {
-    updateEmotion({ mood: -1, energy: -1, anxiety: -1, boredom: 2 })
-  } else if (currentState === 'WORKING' || currentState === 'THINKING') {
-    updateEmotion({ energy: -1, boredom: -1 })
-  } else if (currentState === 'WAITING') {
-    updateEmotion({ anxiety: 1, boredom: 1 })
-  }
-}, 10000)
+  const drift = EMOTION_DRIFT[currentState]
+  if (!drift) return
+  const scale = emotionPaceScale()
+  updateEmotion({
+    mood: (drift.mood ?? 0) * scale,
+    energy: (drift.energy ?? 0) * scale,
+    anxiety: (drift.anxiety ?? 0) * scale,
+    boredom: (drift.boredom ?? 0) * scale,
+  })
+}, EMOTION_TICK_MS)
 
 setInterval(() => {
   if (CONFIG.holidayEnabled) maybeAutoPlayFestival()

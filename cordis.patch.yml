@@ -11,7 +11,7 @@
 #   - 每个 entry 有 id（行标识，patch 覆盖时按它定位）和 name（插件模块）
 #   - name: 'better-dsh-pet' 会解析包入口 lib/index.js（宿主半侧）
 #   - 因为 package.json 声明了 dsh.client，DSH 的模块系统同时会把
-#     这个包扫描为"浏览器插件"，提供 /plugins/better-dsh-pet/client.js 给页面
+#     这个包扫描为"浏览器插件"，把其 ./client 入口编入页面的启动脚本
 #
 # 【config 说明】
 #   这里写的 config 会传给 host 半侧的 apply(ctx, config)，作为 DSH 设置页的
@@ -28,6 +28,7 @@
         bubbleScale: 1            # 气泡大小（80%～120%）
         activityLevel: normal     # quiet / normal / lively
         reducedMotion: false      # 减少动态效果
+        emotionPace: slow         # 情绪自动衰减速度：slow / normal / fast
         bubbleMode: always        # always / hidden / custom
         bubbleStates: [SUCCESS, ERROR, WAITING]
         includeSubagents: false   # 是否让子 Agent 参与状态选择

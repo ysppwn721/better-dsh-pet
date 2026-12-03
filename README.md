@@ -13,8 +13,8 @@
 [![GitHub stars](https://img.shields.io/github/stars/ysppwn721/better-dsh-pet?style=social)](https://github.com/ysppwn721/better-dsh-pet)
 [![License](https://img.shields.io/github/license/ysppwn721/better-dsh-pet?color=orange)](LICENSE)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20DeepSeek%20Harness-8A2BE2)
-![assets](https://img.shields.io/badge/assets-91%20animations-ff69b4)
-![voice](https://img.shields.io/badge/voice-SenseVoice%20Offline-00C4CC)
+![assets](https://img.shields.io/badge/assets-115%20animations-ff69b4)
+![voice](https://img.shields.io/badge/voice-DSH%20speechToText-00C4CC)
 
 <br/>
 
@@ -61,8 +61,8 @@
 
 - 🪟 使用 **独立透明置顶窗口** 运行，不占用 DSH 网页界面
 - 🧠 能感知 DSH 的真实工作状态：思考 / 工作 / 等待 / 完成 / 出错
-- 🎞️ 内置 **91 个透明动画**，全部开箱即用
-- 🎙️ 支持 **本地语音识别 / 语音唤醒 / 语音闲聊**（SenseVoice，离线运行）
+- 🎞️ 内置 **115 个透明动画**，全部开箱即用
+- 🎙️ 支持 **语音识别 / 语音唤醒 / 语音闲聊**（转写复用 DSH 自带语音服务，离线本地模型）
 - 🤖 识别到任务时**填入输入框手动确认**，再在 DSH 中开启真实会话执行
 - 🎛️ 提供大量自定义玩法：动作选择、播放顺序、移动频率、番茄钟、喂食、吐槽、余额、节日、情绪系统
 
@@ -80,6 +80,8 @@
 - 支持子 Agent 状态选择（可关闭）
 - 自动统计 Token 用量，并在对话结束后刷新余额
 
+通过桌宠菜单选择「看一眼屏幕」时，Windows 会截取鼠标所在显示器，将 JPEG 保存到临时目录 `better-dsh-pet`，并交给 DSH 看图会话。也可通过 `DSH_PET_SCREEN_SCRIPT`、`DSH_PET_PYTHON` 指定自己的截图脚本和 Python。
+
 ### 🖥️ 独立桌面气泡
 
 - 透明、无边框、始终置顶
@@ -91,7 +93,7 @@
 - 全屏自动隐藏：仅在全屏游戏 / 视频时自动隐藏，不影响日常使用
 - Helper 看门狗：桌宠进程意外退出后自动重新拉起
 
-### 🎞️ 91 个透明动画
+### 🎞️ 115 个透明动画
 
 包含但不限于：
 
@@ -103,7 +105,13 @@
 - 小提琴、女仆舞、宅舞、摇摆舞
 - 点击回应：开心、害羞、傲娇、挠痒、元气挥手
 
-全部 **91 个透明动画** 见仓库：`assets/thumb/`
+桌宠从 `assets/thumb/` 播放 115 段透明 WebM。仓库另有 110 个 [GIF 预览](assets/preview/)，两套素材同步自 [PC2005-cloud/dsh-pet 的 bea9f73 版本](https://github.com/PC2005-cloud/dsh-pet/tree/bea9f734ae540a5815db0dacee38093fd79c9a02/dsh-pet/assets)。
+
+<p align="center">
+  <img src="assets/preview/gongzuozhuangtai-sikao-maopao.gif" width="150" alt="思考冒泡">
+  <img src="assets/preview/gongzuozhuangtai-manglu-dianan.gif" width="150" alt="忙碌点按">
+  <img src="assets/preview/gongzuozhuangtai-qingdian-guidang.gif" width="150" alt="清点归档">
+</p>
 
 ### 🚶 屏幕漫游
 
@@ -144,7 +152,7 @@
 
 ### 🎙️ 语音聊天与唤醒
 
-- 本地 SenseVoice 语音识别（`sherpa-onnx-node`，无需联网）
+- 识别引擎**复用 DSH 自带的语音服务**（`ctx.speechToText` + Voice Input 插件），插件不再自带 SenseVoice 模型，也不需要 `sherpa-onnx-node`
 - 可自定义唤醒词，默认“大肥鱼”
 - 说“大肥鱼 + 指令”即可控制：喂食、番茄钟、余额、闲聊
 - 语音识别为任务时，**不会自动发送**，而是填入输入框并显示「执行任务」按钮，等你确认后再执行，避免误识别白烧 Token
@@ -263,24 +271,18 @@
 
 | 项目 | 要求 |
 |---|---|
-| 操作系统 | Windows 10 / 11 |
+| 操作系统 | Windows 10 / 11（桌宠本体跨平台；唤醒词 / 固定指令 / 全屏自动隐藏仅 Windows） |
 | DSH | 已安装 DeepSeek Harness（DSH） |
 | Node.js | 可用（用于 DSH / pnpm 插件安装） |
 | Electron | 不需要手动安装，首次启动自动下载到 `~/.dsh/electron/` |
 
 ### 安装
 
+0.3.8 已在 DSH `0.2.3-alpha.3` 上验证。Web profile 使用下方命令安装或更新。Desktop 用户若已将插件链接到源码，更新源码后重启 DSH Desktop 即可。
+
 ```bash
 dsh plugin --profile web add better-dsh-pet
 ```
-
-> 如果刚发布新版本不到 24 小时，pnpm 11 的 `minimumReleaseAge` 安全策略可能不会自动选最新版，而是退回旧版。此时请指定精确版本安装：
->
-> ```bash
-> dsh plugin --profile web add better-dsh-pet@0.3.6
-> ```
->
-> pnpm 会自动把该版本加入 `minimumReleaseAgeExclude` 并完成安装；也可以等待 24 小时后直接用上面的普通命令。
 
 ### 启动
 
@@ -302,86 +304,62 @@ dsh plugin --profile web remove better-dsh-pet
 
 ## ⬇️ 下载说明
 
-better-dsh-pet 有两类下载：
+better-dsh-pet 只需要下载一类东西：
 
-1. **Electron**：桌宠窗口运行环境，首次启动自动下载；
-2. **SenseVoice 语音模型**：本地离线语音识别模型，需要手动下载（可选增强）。
+1. **Electron**：桌宠窗口运行环境，首次启动自动下载。
 
+> 语音识别不再需要插件单独下载模型：转写统一走 DSH 自带的语音服务（见 [🎙️ 语音说明](#️-语音说明)）。
+>
 > 路径会自动识别 DSH 主目录：`DSH_HOME` 环境变量 → 从插件安装路径自动推断 → 默认 `~/.dsh`。所以在不同电脑、不同 DSH 安装目录下都能保持一致。
 
 ### Electron 自动下载
 
 - 首次启动 DSH / 桌宠时，如果找不到 Electron，会自动下载到：
   ```text
-  C:\Users\Administrator\.dsh\electron\electron.exe
+  %USERPROFILE%\.dsh\electron\electron.exe
   ```
 - 下载进度会显示在：
   - 终端（如果你用 `dsh web` 启动且能看到宿主输出）
-  - 日志文件：`C:\Users\Administrator\.dsh\logs\better-dsh-pet-electron.log`
+  - 日志文件：`%USERPROFILE%\.dsh\logs\better-dsh-pet-electron.log`
 - 查看最新进度：
   ```powershell
-  Get-Content "C:\Users\Administrator\.dsh\logs\better-dsh-pet-electron.log" -Tail 20
+  Get-Content "$env:USERPROFILE\.dsh\logs\better-dsh-pet-electron.log" -Tail 20
   ```
 
 手动触发下载（可在终端直接看进度）：
 
 ```powershell
-node "C:\Users\Administrator\.dsh\profiles\web\node_modules\better-dsh-pet\scripts\ensure-electron.mjs"
+node "$env:USERPROFILE\.dsh\profiles\web\node_modules\better-dsh-pet\scripts\ensure-electron.mjs"
 ```
 
-### SenseVoice 语音模型下载
+> 解析结果会被缓存，下载失败后进入 5 分钟冷却期，不会每 5 秒重试一次。
 
-语音模型**不会自动下载**，需要手动执行一次：
+### 语音模型（由 DSH 管理）
 
-```powershell
-cd C:\Users\Administrator\.dsh\profiles\web\node_modules\better-dsh-pet
-npm run download:sensevoice
-```
+语音转写走 DSH 的 `speechToText` 服务，模型准备统一在 DSH 里完成：
 
-脚本会自动尝试多个镜像源，哪个可用就用哪个：
+1. 「设置 → 插件」启用 **Voice Input**（语音输入）；
+2. 在插件详情里点 **Download and prepare**，等模型下载 + 校验完成；
+3. 桌宠的 🎤 / 唤醒词识别会直接使用同一份模型。
 
-```text
-1. GitHub 官方
-2. ghproxy.net
-3. ghfast.top
-4. gh-proxy.com
-```
-
-下载进度显示在终端，也会写入：
-
-```text
-C:\Users\Administrator\.dsh\logs\better-dsh-pet-sensevoice.log
-```
-
-查看进度：
-
-```powershell
-Get-Content "C:\Users\Administrator\.dsh\logs\better-dsh-pet-sensevoice.log" -Tail 20
-```
-
-模型下载完成后位于：
-
-```text
-C:\Users\Administrator\.dsh\voice\sensevoice\model.int8.onnx
-C:\Users\Administrator\.dsh\voice\sensevoice\tokens.txt
-```
+模型缓存在 DSH 自己的目录（默认 `~/.dsh/speech-to-text/sensevoice`），和 DSH 语音输入完全共享。
 
 ### 如何判断下载完成
 
 | 项目 | 完成标志 |
 |---|---|
-| Electron | `C:\Users\Administrator\.dsh\electron\electron.exe` 存在（约 215MB） |
-| 语音模型 | `C:\Users\Administrator\.dsh\voice\sensevoice\model.int8.onnx` 和 `tokens.txt` 存在 |
+| Electron | `%USERPROFILE%\.dsh\electron\electron.exe` 存在（约 215MB） |
+| 语音模型 | DSH「Voice Input」插件详情里显示 ready（`~/.dsh/speech-to-text/sensevoice` 下有模型文件） |
 | 下载日志 | 日志末尾出现 `下载完成` |
 
 ### 重新下载 / 清除缓存
 
 ```powershell
 # 删除 Electron
-Remove-Item "C:\Users\Administrator\.dsh\electron" -Recurse -Force
+Remove-Item "$env:USERPROFILE\.dsh\electron" -Recurse -Force
 
-# 删除语音模型
-Remove-Item "C:\Users\Administrator\.dsh\voice" -Recurse -Force
+# 删除语音模型（DSH 语音输入与桌宠共用这一份）
+Remove-Item "$env:USERPROFILE\.dsh\speech-to-text" -Recurse -Force
 ```
 
 然后重新启动 DSH 或重新运行上面的下载命令。
@@ -392,17 +370,12 @@ Remove-Item "C:\Users\Administrator\.dsh\voice" -Recurse -Force
   - 先关闭 DSH / 桌宠，再重新下载；
   - 或手动运行 `ensure-electron.mjs`。
 - **语音模型一直 0% / 进度条半天不动**：
-  - 脚本会在 30 秒无数据后自动切换到下一个镜像；
-  - 如果所有镜像都失败才会报错；
-  - 也可以手动指定镜像：
-    ```powershell
-    $env:DSH_VOICE_MODEL_URL = "https://ghfast.top/https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
-    npm run download:sensevoice
-    ```
+  - 在 DSH「Voice Input」的模型选择里可以显式挑选下载源（HuggingFace / HF-Mirror）；
+  - 下载失败会在插件详情里给出具体是哪个文件、哪个源、什么原因。
 - **升级时提示 EPERM**：
   - 先完全退出 DSH / 桌宠，再执行：
     ```bash
-    dsh plugin --profile web add better-dsh-pet@0.3.6
+    dsh plugin --profile web add better-dsh-pet@latest
     ```
 
 ---
@@ -475,6 +448,7 @@ Remove-Item "C:\Users\Administrator\.dsh\voice" -Recurse -Force
 | `bubbleScale` | 气泡大小（80%～120%） | `100%` |
 | `activityLevel` | 空闲微动作频率 | `normal` |
 | `reducedMotion` | 减少动态效果 | `false` |
+| `emotionPace` | 情绪自动衰减速度（`slow`/`normal`/`fast`） | `slow` |
 | `bubbleMode` | 气泡显示模式 | `always` |
 | `bubbleStates` | 自定义气泡状态 | `SUCCESS/ERROR/WAITING` |
 | `includeSubagents` | 是否响应子 Agent | `false` |
@@ -494,6 +468,7 @@ Remove-Item "C:\Users\Administrator\.dsh\voice" -Recurse -Force
 | `voiceAutoRecord` | 闲聊时说唤醒词自动开始录音 | `true` |
 | `wakeWord` | 语音唤醒词 | `大肥鱼` |
 | `holidayEnabled` | 启用节日祝福（阳历 + 农历） | `false` |
+| `weatherCity` | 查天气默认城市（留空=自动定位） | `` |
 | `taskCwd` | 复杂任务工作目录（留空=用户主目录） | `` |
 
 ---
@@ -515,6 +490,21 @@ Remove-Item "C:\Users\Administrator\.dsh\voice" -Recurse -Force
 - 空闲太久 → 越来越无聊、疲惫
 - DSH 工作 / 思考 → 消耗精力
 - DSH 等待确认 / 出错 → 焦虑上升
+
+### 情绪衰减速度
+
+被动衰减（空闲 / 思考 / 等待时的自然变化）可以在设置里调：
+
+| 档位 | 空闲时心情变化 | 从 0 掉到 -100 大概需要 |
+|---|---|---|
+| `slow`（默认） | 约 -0.6 / 分钟 | 2～3 小时 |
+| `normal` | 约 -1.2 / 分钟 | 约 1.5 小时 |
+| `fast` | 约 -2.4 / 分钟 | 约 40 分钟 |
+
+> 0.3.6 及以前固定是约 -6 / 分钟（十几分钟就掉到谷底，显得“心情掉得太快”），0.3.7 起放慢并做成可配置。
+> 互动奖励（点击 +6、喂食 +12、番茄钟 +18）和成功 / 出错反馈**不受**这个档位影响。
+
+设置入口：DSH「设置 → 插件 → Better DSH Pet」、桌宠右键「设置…」，或右键快捷菜单里的「情绪衰减」。
 
 ### 情绪影响
 
@@ -559,16 +549,20 @@ Remove-Item "C:\Users\Administrator\.dsh\voice" -Recurse -Force
 
 ### 识别引擎
 
-- 默认使用 **Windows 系统语音识别（SAPI）**，开箱即用
-- 可选安装 **SenseVoice** 本地模型 + `sherpa-onnx-node`，完全离线、更准、不上传音频
-- 首次使用 SenseVoice 需要下载模型：
+语音转写**复用 DSH 自带的语音服务**，插件不再自带模型：
 
-```bash
-cd node_modules/better-dsh-pet
-npm run download:sensevoice
-```
+| 用途 | 走哪条路 |
+|---|---|
+| 闲聊 / 任务口述（🎤、唤醒词后的整句） | 桌宠录音 → `ctx.speechToText`（DSH Voice Input 的 SenseVoice 本地识别） |
+| 唤醒词监听、右键「语音控制」固定指令 | Windows 系统语音识别（SAPI，系统自带，无需模型） |
 
-> 模型会下载到 `~/.dsh/voice/sensevoice`。
+好处：
+
+- **只存一份模型**：DSH 语音输入和桌宠共用 `~/.dsh/speech-to-text/sensevoice`，不再各下 230MB；
+- 模型下载、SHA-256 校验、VAD、推理 worker、取消/排队都由 DSH 管，插件不背 `sherpa-onnx-node` 依赖；
+- 识别语言跟随 DSH「Voice Input」里的设置。
+
+前提：在 DSH「设置 → 插件」里启用 **Voice Input** 并完成一次模型准备。没准备时，桌宠会明确提示“DSH 语音识别不可用”，不会静默失败。
 > 下载脚本会自动尝试多个镜像源，详细说明见 [⬇️ 下载说明](#️-下载说明)。
 
 ### 唤醒词
@@ -585,12 +579,14 @@ npm run download:sensevoice
 
 ### 语音闲聊
 
-在聊天面板中点击 🎤，或说唤醒词后，大肥鱼会自动开始录音。
+在聊天面板中点击 🎤，或说唤醒词后，大肥鱼会自动开始录音（最长 15 秒，静音到设定时长自动断句）。
 
 识别结果会进入聊天输入框：
 
 - 普通内容 → 可修改后发送
 - 任务内容 → 自动进入任务确认模式
+
+> 转写由 DSH 的 `speechToText` 服务完成；录音只在桌宠窗口本地采集，不经过插件自己的模型。
 
 ---
 
@@ -606,7 +602,7 @@ npm run download:sensevoice
 
 ### Q：DSH 升到 0.2.x 之后大肥鱼不见了？
 
-0.3.5 及更早版本会有两处不兼容，**升级到 0.3.6** 即可：
+0.3.8 已在 DSH 0.2.3-alpha.3 上验证。这个版本适配了宿主的 HTTP 鉴权和 `settings.section` 设置入口。0.3.5 及更早版本还存在以下兼容问题：
 
 1. peer 范围写在 `^0.1.0-rc.6`（只覆盖 0.1.x）。DSH 装配 profile 时会校验 `@deepseek-ai/dsh-*` 的 peer 范围与运行时版本，不匹配就**整个 bundle 被跳过**——插件不加载、设置页也没有卡片。0.3.6 起放宽为 `>=0.1.0-rc.6 <0.3.0`。
 2. DSH 0.2.0 桌面端把宿主跑在 `ELECTRON_RUN_AS_NODE=1` 下，该环境变量会继承给桌宠 Helper，使 `electron.exe` 退化为纯 Node 进程（`require('electron')` 报 `MODULE_NOT_FOUND`），窗口起不来、进程被反复重拉。0.3.6 起在 spawn Helper 前摘掉这个开关。
@@ -614,7 +610,7 @@ npm run download:sensevoice
 升级命令：
 
 ```bash
-dsh plugin --profile web add better-dsh-pet@0.3.6
+dsh plugin --profile web add better-dsh-pet@latest
 ```
 
 ### Q：为什么没有余额显示？
@@ -677,21 +673,29 @@ better-dsh-pet: cannot resolve Electron executable.
 
 ### Q：语音模型怎么下载？
 
-语音模型是可选增强，不会自动下载。手动执行：
+**不用单独下载了**：转写走 DSH 自带的语音服务。在 DSH「设置 → 插件」里启用 **Voice Input**，在插件详情点 **Download and prepare** 即可，桌宠和 DSH 语音输入共用这一份模型。
 
-```powershell
-cd C:\Users\Administrator\.dsh\profiles\web\node_modules\better-dsh-pet
-npm run download:sensevoice
+如果你的机器上还留着插件旧版本下载的模型（`~/.dsh/voice/sensevoice`），可以让 DSH 复用它、只补一个 VAD 小文件，省掉 230MB 重下：
+
+```yaml
+# ~/.dsh/profiles/<profile>/cordis.patch.yml
+- id: speech-to-text-sensevoice
+  config:
+    modelDirectory: '%USERPROFILE%\.dsh\voice\sensevoice'
 ```
 
-详细说明见 [⬇️ 下载说明](#️-下载说明)。
+（改完重启 DSH，然后在 Voice Input 里点 Download and prepare；确认可用后就可以删掉插件旧目录了。）
 
-### Q：没有语音模型能使用语音功能吗？
+### Q：没有准备语音模型还能用语音功能吗？
 
-能。
+能，但分两条路：
 
-- 没有 SenseVoice 模型时，会自动回退到 **Windows 系统语音识别（SAPI）**
-- 下载 SenseVoice 后，会使用更准的本地离线识别
+- **唤醒词 / 右键「语音控制」的固定指令**：用 Windows 系统语音识别（SAPI），系统自带，不需要模型；
+- **闲聊 / 任务口述**：需要 DSH 的 Voice Input 模型就绪；没就绪时桌宠会提示「DSH 语音识别不可用」，并告诉你去哪里准备。
+
+### Q：是否还需要安装 sherpa-onnx-node / 下载 230MB 模型？
+
+不需要。0.3.7 起插件不再依赖 `sherpa-onnx-node`，也不再自带 SenseVoice 模型与下载脚本（`lib/sensevoice.js`、`scripts/download-sensevoice.mjs` 已删除）。
 
 ### Q：为什么任务识别后没有自动执行？
 
@@ -705,15 +709,40 @@ npm run download:sensevoice
 
 请确认使用的是 0.3.0 及以上版本，并**重启一次 DSH / 桌宠进程**。旧版本没有情绪持久化。
 
+### Q：心情掉得太快？
+
+0.3.6 及以前被动衰减是固定值（空闲时约 -6/分钟），十几分钟就会掉到 -100。**0.3.7 起默认改为「缓慢」**（约 -0.6/分钟），并且可以在设置里换成「标准 / 快速」。详见 [情绪衰减速度](#情绪衰减速度)。
+
+### Q：设置保存了，重启却恢复原样？
+
+两种可能：
+
+1. **宿主的 settings 服务没有启用**（DSH 0.2.0-rc.2 的 settings 服务里没有插件注册用的 `register()`，而且它在 profile 里可能是 disabled）。
+   这时插件会退回**会话内配置**：保存当场生效（桌宠窗口立刻跟着变），但不落盘，重启回到 `cordis.patch.yml` 里的值。宿主日志里会出现一次提示：
+   ```text
+   [better-dsh-pet] settings service unavailable; config changes apply to this session only
+   ```
+   想永久生效，直接改 profile 的 `cordis.patch.yml` 里 `id: pet` 那一段 config。
+2. 桌宠进程没重启：像 `voiceEnabled`、`voiceWakeAutoStart` 这类只在**启动 Helper 时**读取的项，改完需要重开桌宠（关掉 DSH 里的「启用大肥鱼」再打开，或重启 DSH）。
+
+### Q：为什么语音唤醒 / 全屏自动隐藏没反应？
+
+这两个能力依赖 Windows PowerShell + System.Speech，**仅 Windows 支持**（见 [语音说明](#️-语音说明)）。非 Windows 平台上相关入口不会静默失败：日志里会明确写 `该功能仅 Windows 支持`，语音唤醒开关会自动回到关闭状态。桌宠窗口、动画、情绪、番茄钟、余额、DSH 状态联动不受平台限制。
+
 ---
 
 ## 🛠️ 开发 / 发布
 
 ### 本地调试
 
+设置冒烟测试会暂时修改测试 profile 的配置。用 `DSH_PET_WEBUI_URL` 指定其服务地址、`DSH_HOME` 指定其数据目录；启用登录的宿主可通过 `DSH_PET_SMOKE_COOKIE` 提供测试登录 Cookie。日常运行的桌宠默认关闭调试端口，开发时可以用 `DSH_PET_DEBUG_PORT` 显式开启。
+
 ```bash
 # 使用本地源码
 dsh plugin --profile web add "D:\dsh-pet"
+
+# 设置链路冒烟测试（真实 Electron 窗口 + CDP，验证两套设置 UI 字段一致、取值规则、宿主 PATCH 校验）
+node scripts/smoke-settings.mjs
 
 # 打包
 npm pack
@@ -733,14 +762,15 @@ better-dsh-pet/
 │   ├── index.js              # 插件入口
 │   ├── client.js             # 浏览器半侧（DSH 设置卡片）
 │   ├── pet-reducer.js        # DSH 状态 → 桌宠状态
-│   ├── pet-helper-process.js # Electron Helper 进程管理
-│   └── sensevoice.js         # 本地语音识别
+│   ├── pet-helper-process.js # Electron Helper 进程管理（含指数退避重启）
+│   └── pet-protocol.js       # Companion 消息协议
 ├── runtime/electron-helper/  # Electron 桌面端
 │   ├── main.js               # 主进程（托盘 / 看门狗 / 全屏检测）
+│   ├── platform.js           # Windows 专有能力出口（PowerShell / System.Speech，非 Windows 明确报错）
 │   ├── preload.js            # 安全桥
-│   └── renderer.js           # 桌宠 UI / 动画 / 聊天 / 语音
+│   └── renderer.js           # 桌宠 UI / 动画 / 聊天 / 语音 / 两套设置表单（共用一张字段表）
 ├── assets/                   # 动画、音效、图标
-├── scripts/                  # 下载、转码、发布检查
+├── scripts/                  # 下载、转码、发布检查、设置冒烟测试
 └── cordis.patch.yml          # DSH bundle 挂载声明
 ```
 
@@ -768,7 +798,7 @@ better-dsh-pet/
 ## 📄 许可
 
 - 代码：MIT
-- 素材（动画 / 提示词 / 源视频）：见仓库说明，**禁止商用**
+- 动画由 PC2005-cloud 制作。角色原型「溟月」出自上善无形，女仆鲸鱼娘由 ZipZipPipe 设计。形象授权为 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)，详见[上游署名与授权](https://github.com/PC2005-cloud/dsh-pet#许可)。
 
 ---
 

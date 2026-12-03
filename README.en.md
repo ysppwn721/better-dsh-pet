@@ -5,13 +5,13 @@
   <a href="https://www.npmjs.com/package/better-dsh-pet"><img alt="npm monthly downloads" src="https://img.shields.io/npm/dm/better-dsh-pet?label=monthly&color=brightgreen"></a>
   <a href="https://www.npmjs.com/package/better-dsh-pet"><img alt="total downloads" src="https://img.shields.io/npm/dt/better-dsh-pet?label=total&color=success"></a>
   <a href="https://github.com/ysppwn721/better-dsh-pet"><img alt="stars" src="https://img.shields.io/github/stars/ysppwn721/better-dsh-pet?style=social"></a>
-  <a href="https://github.com/ysppwn721/better-dsh-pet/blob/master/LICENSE"><img alt="license" src="https://img.shields.io/github/license/ysppwn721/better-dsh-pet?color=orange"></a>
+  <a href="https://github.com/ysppwn721/better-dsh-pet/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/ysppwn721/better-dsh-pet?color=orange"></a>
   <a href="https://awesome-dsh-plugin.com"><img alt="awesome dsh plugin" src="https://awesome-dsh-plugin.com/badge.svg"></a>
-  <img alt="platform" src="https://img.shields.io/badge/platform-DeepSeek%20Harness%20Web-8A2BE2">
-  <img alt="assets" src="https://img.shields.io/badge/assets-51%20animations-ff69b4">
+  <img alt="platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20DeepSeek%20Harness-8A2BE2">
+  <img alt="assets" src="https://img.shields.io/badge/assets-115%20animations-ff69b4">
 </p>
 
-> A floating desktop pet for the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) Web UI: idle breathing, random actions (including dozing off), occasional turns, screen wandering, click reactions, and draggable.
+A Windows desktop companion for DeepSeek Harness. Its transparent Electron window shows what the current DSH session is doing, from thinking and calling tools to waiting for your input. Version 0.3.8 was tested with DSH 0.2.3-alpha.3.
 
 > 📌 **Derivative work notice**: This project is a modified/derived version based on [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet). Thanks to the original author for the pet animations and design.
 
@@ -23,31 +23,18 @@
 dsh plugin --profile web add better-dsh-pet
 ```
 
-Restart `dsh web` and the pet appears in the bottom-right corner — 51 transparent animations, ready to use out of the box, no generation pipeline required.
-
-> 💡 Want to craft your own one-of-a-kind pet? Clone [ysppwn721/better-dsh-pet](https://github.com/ysppwn721/better-dsh-pet) and use the bundled asset pipeline (AI prompts → green-screen video → transparent animation, generated with Doubao) to generate one from scratch — fully reproducible.
+Restart `dsh web` after installation. On Windows, the plugin downloads Electron on first launch if it cannot find an existing installation.
 
 ## ✨ Features
 
-- **A pure pet, nothing else**: no business features — no weather, no monitoring, no agent-state sensing; just a companion. Zero core changes, zero model cost (no LLM/API calls at runtime)
-- **51 hand-drawn style transparent animations**: idle breathing, dozing off, playing with a Rubik's cube, humming, hair-raising, blowing bubbles, playing with a water gun, playing violin, the whale emerging, eating rice, looking in the mirror, three dances, writing code, seasonal actions (kite flying, snowman building, ice cream eating, fireworks…) — all seamlessly chained
-- **Never-ending animation chain**: when each animation finishes, the next one is picked instantly by probability (30% idle / 10% turn / 40% action / 20% move)
-- **Screen wandering**: walks toward its facing direction, checks the space ahead and never walks off screen
-- **Click / drag**: click triggers a random reaction animation (happy / shy / tsundere); drag it anywhere
-- **Left/right facing**: all animations are CSS-mirrored, the pet can face left or right
-- **Ground alignment**: animations share a unified foot line, the pet always stands on the "ground"
-- **Smooth transitions**: double-buffered video cross-fade, zero blank frames between switches
-- **Accessibility-friendly**: supports `prefers-reduced-motion`
+- Six work animations show thinking, tool use, result processing, waiting, success and errors.
+- Drag the pet between monitors, feed it, or start a Pomodoro timer from its menu.
+- Choose from 115 transparent animations, set a playback order, and adjust motion and scale.
+- Optional voice transcription uses DSH's speech service. Chat, task execution and generated commentary can use model tokens.
 
 ## ⚙️ Configuration
 
-| Key | Description | Current status |
-|---|---|---|
-| `size` | Stage width (px); pet height ≈ width×9/16×74% | Default 462 (≈260px tall), **not yet delivered to the browser** (DSH client config pipeline limitation; falls back to code default) |
-| `position` | Default corner position | Defaults to bottom-right, same as above (not yet delivered) |
-| `fullRoot` | Original 2160×1215 master asset directory | Defaults to `$DSH_HOME/pet-assets`; takes effect after manually downloading the master assets |
-
-> Note: the plugin works out of the box; all config above is optional. Browser-side configuration of `size`/`position` is planned.
+Open **Settings → 大肥鱼桌宠** in DSH or right-click the pet and choose **设置…**. Changes apply while the pet is running. The Chinese guide covers voice setup, animation controls and troubleshooting. [Full guide](README.md)
 
 ## 🗑️ Uninstall
 
@@ -68,19 +55,7 @@ dsh plugin --profile web remove better-dsh-pet
   <img src="assets/preview/beishubiao-tuozhuai-xuankong-fankui.gif" width="160" alt="Dragged by the mouse" title="Dragged by the mouse">
 </p>
 
-All 51 animations live in the repo under `assets/thumb/`.
-
-## 📚 A Complete Project (More Than a Plugin)
-
-This is a **complete three-piece project** — anyone can clone the repo and generate their own desktop pet from scratch:
-
-```
-① Prompts (recipe)      →  ② Asset pipeline (engine)  →  ③ Plugin (product)
-AI animation prompts        source video → transparent       the pet running in DSH
-```
-
-- Repository: [ysppwn721/better-dsh-pet](https://github.com/ysppwn721/better-dsh-pet)
-- Design & implementation docs: [DESIGN.md](https://github.com/ysppwn721/better-dsh-pet/blob/master/DESIGN.md)
+The npm package includes all 115 WebM animations. Browse the 110 GIF previews in the repository. [GIF gallery](assets/preview/)
 
 ## 🔎 Discover More DSH Plugins
 
@@ -90,4 +65,4 @@ AI animation prompts        source video → transparent       the pet running i
 ## 📄 License
 
 - Code: MIT
-- Assets (animations/prompts): see the repository notes
+- Animations by PC2005-cloud. The character is based on Mingyue by 上善无形, with the whale-maid design by ZipZipPipe, under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). [Upstream attribution](https://github.com/PC2005-cloud/dsh-pet#许可)

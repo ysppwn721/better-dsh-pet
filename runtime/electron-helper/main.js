@@ -7,11 +7,17 @@
  */
 const { app, BrowserWindow, ipcMain, screen, shell, Tray, Menu, nativeImage, session } = require('electron')
 const path = require('node:path')
-const { spawn, execFile } = require('node:child_process')
+const { spawn } = require('node:child_process')
 const { existsSync, readFileSync } = require('node:fs')
+// Windows 专有能力（全屏检测 / 语音识别 / 朗读 / 唤醒词）统一收口在 platform.js：
+// 非 Windows 平台会拿到明确错误，不再去 spawn 一个不存在的 powershell.exe。
+const { desktopPathCandidates, isWindows, runPowerShell, spawnPowerShell, WINDOWS_ONLY } = require('./platform.js')
 
 // 允许无用户手势直接播放 MP3 闹钟
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+if (process.env.DSH_PET_DEBUG_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.DSH_PET_DEBUG_PORT)
+}
 
 // 透明置顶全屏窗口在某些显卡/驱动下会干扰硬件视频叠加层，
 // 导致 B 站等视频在拖拽桌宠或系统音量弹层出现时黑屏。
@@ -31,25 +37,24 @@ let trayToggleVisible = null
 
 function setClickThrough(ignore) {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setIgnoreMouseEvents(ignore === true, { forward: true })
+    const next = ignore === true
+    mainWindow.setIgnoreMouseEvents(next, { forward: true })
+    // 回传真实生效值：渲染进程侧的去重缓存必须跟着原生状态走，
+    // 否则托盘/其它入口直接改过穿透状态后，缓存会一直认为"已发过"，出现点了没反应。
+    mainWindow.webContents.send('pet:ignore-mouse-state', next)
   }
 }
 
 function resolveDesktopPath() {
-  const candidates = [
-    process.env.DSH_PET_DESKTOP_PATH,
-    process.env.DSH_DESKTOP_PATH,
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'DeepSeek Harness', 'DSH Desktop', 'DSH Desktop.exe'),
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'DeepSeek Harness', 'DSH Desktop', 'DSH Desktop.exe'),
-    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'DeepSeek Harness', 'DSH Desktop', 'DSH Desktop.exe'),
-    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'DSH Desktop', 'DSH Desktop.exe'),
-    'D:\\deepseek harness\\DSH Desktop\\DSH Desktop.exe',
-    'D:/deepseek harness/DSH Desktop/DSH Desktop.exe',
-  ].filter(Boolean)
-  return candidates.find((candidate) => existsSync(candidate))
+  // 只认环境变量与标准安装位置；本机开发目录不再硬编码（可用 DSH_PET_DESKTOP_PATH 指定）。
+  return desktopPathCandidates().find((candidate) => existsSync(candidate))
 }
 
 function openDesktop() {
+  if (!isWindows) {
+    console.error(`[better-dsh-pet-helper] ${WINDOWS_ONLY}`)
+    return
+  }
   const desktopPath = resolveDesktopPath()
   if (!desktopPath) {
     console.error('[better-dsh-pet-helper] DSH Desktop executable not found')
@@ -115,18 +120,30 @@ function updateTrayMenu() {
   ]))
 }
 
-// Windows 上资源管理器重启、分辨率/DPI 变化、休眠唤醒等可能让置顶丢失，
-// 借鉴 dsh-pet-indesktop 的“置顶看门狗”：定期重新置顶。
+// Windows 上资源管理器重启、分辨率/DPI 变化、休眠唤醒、其他置顶浮层抢 z 序等都可能让置顶丢失。
+// 借鉴 dsh-pet-indesktop 的“置顶看门狗”：低频轮询 + 到点重钉。
+// 注意 WS_EX_TOPMOST 只是样式位，「在不在置顶带」得靠 SetWindowPos(HWND_TOPMOST) 才落带；
+// Electron 的 setAlwaysOnTop 最终就是这一次 SetWindowPos（SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE，
+// 不移动、不缩放、不抢焦点），所以可以低频重复调用。
+// 0.3.6 及以前是每 30s 无脑重钉一次：置顶被顶掉后最长 30s 才能回来，期间用户看到的就是“宠物不见了”。
+const TOPMOST_WATCHDOG_TICK_MS = 1000
+const TOPMOST_REASSERT_MS = 5000
 function startTopmostWatchdog() {
+  let lastReassertAt = 0
+  const reassert = (win) => {
+    if (!win || win.isDestroyed() || !win.isVisible()) return
+    lastReassertAt = Date.now()
+    win.setAlwaysOnTop(true, 'screen-saver')
+  }
   const timer = setInterval(() => {
-    if (!mainWindow || mainWindow.isDestroyed()) return
-    mainWindow.setAlwaysOnTop(true, 'screen-saver')
-  }, 30000)
+    const elapsed = Date.now() - lastReassertAt
+    // 时钟回拨 / 时间戳异常时按“到点”处理：重钉本身无副作用。
+    if (lastReassertAt && elapsed >= 0 && elapsed < TOPMOST_REASSERT_MS) return
+    reassert(mainWindow)
+  }, TOPMOST_WATCHDOG_TICK_MS)
   if (timer.unref) timer.unref()
   if (mainWindow) {
-    mainWindow.on('show', () => {
-      mainWindow.setAlwaysOnTop(true, 'screen-saver')
-    })
+    mainWindow.on('show', () => reassert(mainWindow))
   }
 }
 
@@ -156,7 +173,7 @@ $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
 $procName = if ($proc) { $proc.ProcessName } else { '' }
 "$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)|$procName"
 `
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+  runPowerShell(script, {
     timeout: 3000,
     windowsHide: true,
   }, (error, stdout) => {
@@ -225,10 +242,16 @@ function shouldAutoHideForProcess(processName) {
   return true
 }
 
-function checkFullscreenAndHide() {
-  if (!mainWindow || mainWindow.isDestroyed()) return
+function checkFullscreenAndHide(done) {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (done) done()
+    return
+  }
   getForegroundWindowRect((rect) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      if (done) done()
+      return
+    }
     const fullscreen = isFullscreenRect(rect)
     const shouldHide = fullscreen && shouldAutoHideForProcess(rect?.processName)
     // 桌宠自己的窗口也是全屏透明画布，用户正在拖/点时不能把自己当成“全屏应用”藏起来。
@@ -241,12 +264,21 @@ function checkFullscreenAndHide() {
       mainWindow.show()
       mainWindow.setAlwaysOnTop(true, 'screen-saver')
     }
+    if (done) done()
   })
 }
 
 function startFullscreenWatchdog() {
-  checkFullscreenAndHide()
-  fullscreenCheckTimer = setInterval(checkFullscreenAndHide, 2000)
+  // 每次探测都要起一个 powershell 并重新 Add-Type 编译那段 C#（耗时数百 ms），
+  // 所以：5s 一次 + in-flight 跳过（原来 2s 一次、探测超时 3s > 间隔，慢的时候会叠加）。
+  let busy = false
+  const probe = () => {
+    if (busy) return
+    busy = true
+    checkFullscreenAndHide(() => { busy = false })
+  }
+  probe()
+  fullscreenCheckTimer = setInterval(probe, 5000)
   if (fullscreenCheckTimer.unref) fullscreenCheckTimer.unref()
 }
 
@@ -276,7 +308,7 @@ try {
   'ERROR: ' + $_.Exception.Message
 }
 `
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+  runPowerShell(script, {
     timeout: 15000,
     windowsHide: true,
     encoding: 'utf8',
@@ -359,7 +391,7 @@ try {
   'ERROR: ' + $_.Exception.Message
 }
 `
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+  runPowerShell(script, {
     timeout: 15000,
     windowsHide: true,
     encoding: 'utf8',
@@ -529,17 +561,11 @@ try {
   $synth.Speak($env:DICT_TEXT)
 } catch { }
 `
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+  runPowerShell(script, {
     timeout: 15000,
     windowsHide: true,
     env: { ...process.env, DICT_TEXT: safeText },
   }, () => {})
-}
-
-function sendVoiceResult(text) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('pet:voice-result', text || '')
-  }
 }
 
 function startWakeWordListener() {
@@ -605,10 +631,16 @@ try {
   'ERROR: ' + $_.Exception.Message
 }
 `
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+  const child = spawnPowerShell(script, {
     windowsHide: true,
     env: { ...process.env, DSH_PET_WAKE_WORD: currentWakeWord },
   })
+  if (!child) {
+    // 非 Windows：唤醒词监听不可用，把状态回正，别让 UI 以为开着。
+    console.warn(`[better-dsh-pet-helper] wake word listener unavailable: ${WINDOWS_ONLY}`)
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('pet:wake-state', false)
+    return
+  }
   let buffer = ''
   child.stdout.on('data', (chunk) => {
     buffer += chunk.toString('utf8')
@@ -624,8 +656,24 @@ try {
       }
     }
   })
+  child.stderr?.on('data', (chunk) => {
+    const text = String(chunk).trim()
+    if (text) console.warn('[better-dsh-pet-helper] wake word:', text)
+  })
+  const notifyWakeState = (enabled) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('pet:wake-state', enabled)
+  }
+  child.on('error', (error) => {
+    // 不监听 'error' 时 Node 会直接把异常抛出去，可能带崩整个 Helper 主进程。
+    console.error('[better-dsh-pet-helper] wake word listener failed:', error)
+    if (wakeWordProcess === child) wakeWordProcess = null
+    notifyWakeState(false)
+  })
   child.on('exit', () => {
     if (wakeWordProcess === child) wakeWordProcess = null
+    // 子进程自己退出（报错 / 被系统结束）时同步 UI 状态，否则界面还显示“已开启”，
+    // 再点一次开关会按错误状态取反。
+    notifyWakeState(false)
   })
   wakeWordProcess = child
 }
@@ -637,20 +685,64 @@ function stopWakeWordListener() {
   }
 }
 
+/**
+ * 桌面画布 = 所有显示器 bounds 的并集。
+ *
+ * 旧实现只把画布设成主屏 workArea，宠物在画布内移动（拖动也只移动 DOM），
+ * 所以物理上出不了主屏——「主屏在下、副屏在上时拖不到副屏」就是这么来的。
+ * 改成并集后可以跨屏拖动；同时把每块屏幕的 workArea 换算成画布坐标发给渲染进程，
+ * 让它把随机走动、贴边、尺寸变化夹回真实屏幕，避免走进多屏拼接的空洞。
+ */
+function computeCanvas() {
+  const displays = screen.getAllDisplays()
+  const primary = screen.getPrimaryDisplay()
+  const left = Math.min(...displays.map((item) => item.bounds.x))
+  const top = Math.min(...displays.map((item) => item.bounds.y))
+  const right = Math.max(...displays.map((item) => item.bounds.x + item.bounds.width))
+  const bottom = Math.max(...displays.map((item) => item.bounds.y + item.bounds.height))
+  const canvas = { x: left, y: top, width: right - left, height: bottom - top }
+  const screens = displays.map((item) => ({
+    x: item.workArea.x - left,
+    y: item.workArea.y - top,
+    width: item.workArea.width,
+    height: item.workArea.height,
+    primary: item.id === primary.id,
+  }))
+  return { canvas, screens }
+}
+
+/** 显示器增删 / 分辨率 / 缩放变化后重建画布范围，并把新布局推给渲染进程。 */
+let displayRefreshTimer = null
+function watchDisplayChanges() {
+  const refresh = () => {
+    if (displayRefreshTimer) clearTimeout(displayRefreshTimer)
+    displayRefreshTimer = setTimeout(() => {
+      displayRefreshTimer = null
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      const { canvas, screens } = computeCanvas()
+      mainWindow.setBounds(canvas)
+      mainWindow.setAlwaysOnTop(true, 'screen-saver')
+      mainWindow.webContents.send('pet:screens', { canvas, screens })
+    }, 300)
+  }
+  screen.on('display-added', refresh)
+  screen.on('display-removed', refresh)
+  screen.on('display-metrics-changed', refresh)
+}
+
 function createWindow() {
   const scale = Number(process.env.DSH_PET_SCALE || '1')
   const bubbleScale = Number(process.env.DSH_PET_BUBBLE_SCALE || '1')
-  // 使用主屏工作区作为透明画布，宠物在画布内自由移动，不移动窗口本身。
-  const display = screen.getPrimaryDisplay()
-  const area = display.workArea
-  const width = area.width
-  const height = area.height
+  // 画布覆盖所有显示器的并集（宠物在画布内自由移动，不移动窗口本身）。
+  const { canvas, screens } = computeCanvas()
+  const width = canvas.width
+  const height = canvas.height
 
   mainWindow = new BrowserWindow({
     width,
     height,
-    x: area.x,
-    y: area.y,
+    x: canvas.x,
+    y: canvas.y,
     show: false,
     useContentSize: true,
     transparent: true,
@@ -681,8 +773,10 @@ function createWindow() {
     query: {
       scale: String(scale),
       bubbleScale: String(bubbleScale),
+      screens: JSON.stringify(screens),
       activityLevel: process.env.DSH_PET_ACTIVITY_LEVEL || 'normal',
       reducedMotion: process.env.DSH_PET_REDUCED_MOTION === '1' ? '1' : '0',
+      emotionPace: process.env.DSH_PET_EMOTION_PACE || 'slow',
       bubbleMode: process.env.DSH_PET_BUBBLE_MODE || 'always',
       bubbleStates: process.env.DSH_PET_BUBBLE_STATES || 'SUCCESS,ERROR,WAITING',
       webuiUrl: process.env.DSH_PET_WEBUI_URL || 'http://127.0.0.1:3080/',
@@ -710,12 +804,19 @@ function createWindow() {
   })
 }
 
+function fetchPetHost(url, options = {}) {
+  const headers = new Headers(options.headers)
+  const token = process.env.DSH_PET_HELPER_TOKEN
+  if (token) headers.set('x-dsh-pet-token', token)
+  return fetch(url, { ...options, headers, redirect: 'error' })
+}
+
 async function notifyHostClosed() {
   const statusUrl = process.env.DSH_PET_STATUS_URL
   if (!statusUrl) return
   try {
     const closeUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/close')
-    await fetch(closeUrl, { method: 'POST', cache: 'no-store' })
+    await fetchPetHost(closeUrl, { method: 'POST', cache: 'no-store' })
   } catch {
     // 宿主不可达时无法通知，仍继续退出；宿主侧可能按崩溃重启处理。
   }
@@ -727,17 +828,28 @@ function startPolling() {
     console.error('[better-dsh-pet-helper] DSH_PET_STATUS_URL is not set')
     return
   }
+  let inflight = false
+  let lastPayload = ''
   const poll = async () => {
+    if (inflight) return
     if (!mainWindow || mainWindow.isDestroyed()) return
+    inflight = true
     try {
-      const response = await fetch(statusUrl, { cache: 'no-store' })
+      // 宿主卡住时不能让请求逐秒堆积：加超时 + in-flight 守卫。
+      const response = await fetchPetHost(statusUrl, { cache: 'no-store', signal: AbortSignal.timeout(2500) })
       if (!response.ok) return
       const status = await response.json()
+      // 状态多数时间不变，没必要每秒把整包 JSON 重新 IPC 给渲染进程。
+      const payload = JSON.stringify(status)
+      if (payload === lastPayload) return
+      lastPayload = payload
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('pet:status', status)
       }
     } catch (error) {
-      // DSH 尚未就绪或临时不可达时静默跳过，下个周期再试。
+      // DSH 尚未就绪、超时或临时不可达时静默跳过，下个周期再试。
+    } finally {
+      inflight = false
     }
   }
   poll()
@@ -755,6 +867,8 @@ app.whenReady().then(() => {
   createTray()
   startTopmostWatchdog()
   startFullscreenWatchdog()
+  // 多显示器：副屏插拔 / 分辨率变化时重建画布并通知渲染进程（宠物位置会被重新夹紧）。
+  watchDisplayChanges()
   ipcMain.on('pet:closed', (_event, reason) => {
     void notifyHostClosed().finally(() => app.quit())
   })
@@ -775,7 +889,7 @@ app.whenReady().then(() => {
     forceClickThrough = !!enabled
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('pet:force-click-through', forceClickThrough)
-      mainWindow.setIgnoreMouseEvents(forceClickThrough, { forward: true })
+      setClickThrough(forceClickThrough)
     }
     updateTrayMenu()
   })
@@ -828,7 +942,7 @@ app.whenReady().then(() => {
     if (!statusUrl || !message) return { ok: false, reply: '消息不能为空~' }
     try {
       const chatUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/chat')
-      const response = await fetch(chatUrl, {
+      const response = await fetchPetHost(chatUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ message }),
@@ -839,12 +953,28 @@ app.whenReady().then(() => {
       return { ok: false, reply: '网络开小差了，等会儿再聊吧~' }
     }
   })
+  ipcMain.handle('pet:look-screen', async () => {
+    const statusUrl = process.env.DSH_PET_STATUS_URL
+    if (!statusUrl) return { ok: false, reply: 'DSH 没连上，看不了屏幕~' }
+    try {
+      const lookUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/look')
+      const response = await fetchPetHost(lookUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+      const data = await response.json()
+      return data
+    } catch {
+      return { ok: false, reply: '看屏幕的时候网络开小差了~' }
+    }
+  })
   ipcMain.handle('pet:intent', async (_event, text) => {
     const statusUrl = process.env.DSH_PET_STATUS_URL
     if (!statusUrl || !text) return { ok: false, type: 'chat' }
     try {
       const intentUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/intent')
-      const response = await fetch(intentUrl, {
+      const response = await fetchPetHost(intentUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text }),
@@ -860,7 +990,7 @@ app.whenReady().then(() => {
     if (!statusUrl || !task) return { ok: false, result: '任务内容为空~' }
     try {
       const taskUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/task')
-      const response = await fetch(taskUrl, {
+      const response = await fetchPetHost(taskUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ task }),
@@ -877,7 +1007,7 @@ app.whenReady().then(() => {
     if (!statusUrl || !wavBuffer) return { ok: false, text: '' }
     try {
       const transcribeUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/transcribe')
-      const response = await fetch(transcribeUrl, {
+      const response = await fetchPetHost(transcribeUrl, {
         method: 'POST',
         headers: { 'content-type': 'audio/wav' },
         body: Buffer.from(wavBuffer),
@@ -888,21 +1018,29 @@ app.whenReady().then(() => {
       return { ok: false, text: '' }
     }
   })
-  ipcMain.on('pet:save-config', async (_event, patch) => {
+  ipcMain.handle('pet:save-config', async (_event, patch) => {
     const statusUrl = process.env.DSH_PET_STATUS_URL
-    if (!statusUrl || !patch || typeof patch !== 'object') return
+    if (!statusUrl) return { ok: false, error: 'DSH_PET_STATUS_URL is not set' }
+    if (!patch || typeof patch !== 'object') return { ok: false, error: 'invalid config patch' }
     try {
       const configUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/config')
-      const response = await fetch(configUrl, {
+      const response = await fetchPetHost(configUrl, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(patch),
       })
+      const data = await response.json().catch(() => null)
       if (!response.ok) {
-        console.error('[better-dsh-pet-helper] save config failed:', response.status)
+        // 把失败原因回传渲染进程：以前只打 console，界面完全没有提示（issue #5）。
+        const reason = data?.error || `HTTP ${response.status}`
+        console.error('[better-dsh-pet-helper] save config failed:', response.status, reason)
+        return { ok: false, error: String(reason) }
       }
+      return { ok: true, config: data }
     } catch (error) {
-      console.error('[better-dsh-pet-helper] save config error:', error)
+      const message = error instanceof Error ? error.message : String(error)
+      console.error('[better-dsh-pet-helper] save config error:', message)
+      return { ok: false, error: message }
     }
   })
   ipcMain.on('pet:request-roast', async () => {
@@ -910,7 +1048,7 @@ app.whenReady().then(() => {
     if (!statusUrl) return
     try {
       const roastUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/roast')
-      await fetch(roastUrl, { method: 'POST', cache: 'no-store' })
+      await fetchPetHost(roastUrl, { method: 'POST', cache: 'no-store' })
     } catch (error) {
       console.error('[better-dsh-pet-helper] request roast error:', error)
     }
@@ -920,7 +1058,7 @@ app.whenReady().then(() => {
     if (!statusUrl) return
     try {
       const refreshUrl = statusUrl.replace(/\/plugins\/better-dsh-pet\/status$/, '/plugins/better-dsh-pet/refresh-balance')
-      await fetch(refreshUrl, { method: 'POST', cache: 'no-store' })
+      await fetchPetHost(refreshUrl, { method: 'POST', cache: 'no-store' })
     } catch (error) {
       console.error('[better-dsh-pet-helper] refresh balance error:', error)
     }

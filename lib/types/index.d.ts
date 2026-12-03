@@ -19,7 +19,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver';
 
 /** Cordis 插件名（loader 诊断用），与 lib/index.js 的 name 一致 */
-export declare const name = 'pet';
+export declare const name = 'better-dsh-pet';
 /** 需要注入的服务列表（sessions），与 lib/index.js 的 inject 一致 */
 export declare const inject: string[];
 export declare const FESTIVAL_PLAY_ENDPOINT: '/plugins/better-dsh-pet/festival';
@@ -37,6 +37,7 @@ export interface Config {
     /** 减少动态效果。默认 false。 */
     reducedMotion?: boolean;
     /** 气泡显示模式：always / hidden / custom。默认 always。 */
+    emotionPace?: 'slow' | 'normal' | 'fast';
     bubbleMode?: 'always' | 'hidden' | 'custom';
     /** 自定义模式下显示气泡的状态。 */
     bubbleStates?: string[];

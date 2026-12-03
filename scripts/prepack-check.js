@@ -15,7 +15,7 @@
  *   3. 原始 1200×1200 母版不得进 npm 包（体积超限，应放 GitHub Releases）
  *   4. client.js 是官方 bundle 形态（__ModuleLoader__.load + exports.apply）
  *   5. package.json 声明了 dsh.bundle 和 dsh.client（否则装不上）
- *   6. 包总大小 < 50MB（npm 体积软上限）
+ *   6. 检查发布清单内的资源和未压缩体积
  *
  * ============================================================================
  */
@@ -31,11 +31,21 @@ const ok = (msg) => console.log(`[prepack-check] ok: ${msg}`);
 
 // ---- 1. 必需文件存在性 ----
 const required = [
+  'lib/settings-store.js',
+  'lib/capture-screen.ps1',
   'lib/index.js',              // 宿主半侧
   'lib/client.js',             // 浏览器半侧
   'lib/types/index.d.ts',      // 宿主类型声明
   'lib/types/client/index.d.ts', // 客户端类型声明
   'cordis.patch.yml',          // bundle patch（挂载声明）
+  // 桌面 Helper（缺任何一个都会让“大肥鱼窗口”起不来，且不会让宿主报错）
+  'runtime/electron-helper/main.js',
+  'runtime/electron-helper/platform.js',
+  'runtime/electron-helper/preload.js',
+  'runtime/electron-helper/renderer.js',
+  'runtime/electron-helper/index.html',
+  // 首次启动自动下载 Electron 依赖的脚本
+  'scripts/ensure-electron.mjs',
 ];
 for (const f of required) {
   existsSync(join(ROOT, f)) ? ok(`exists ${f}`) : fail(`missing ${f}`);
@@ -67,23 +77,17 @@ else fail('package.json missing dsh.bundle.patch');
 if (pkg.dsh?.client?.platform === 'web') ok('dsh.client.web declared');
 else fail('package.json missing dsh.client platform web');
 
-// ---- 6. 包总大小估算（排除 node_modules/.git/脚本/素材源目录/README预览GIF） ----
-let total = 0;
-const walk = (dir) => {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      // 跳过不会进 npm 包的目录
-      if (!['node_modules', '.git', 'scripts', 'step01', 'step02', 'step03', 'preview'].includes(entry.name)) walk(p);
-    } else if (!entry.name.endsWith('.map') && !entry.name.endsWith('.tgz')) {
-      total += statSync(p).size; // sourcemap / 本地 tgz 不计
-    }
-  }
+// 115 段上游 WebM 约 58.2 MB。按发布清单计算，包含实际随包的节日 GIF。
+const sizeOf = (path) => {
+  const entry = statSync(path);
+  if (!entry.isDirectory()) return entry.size;
+  return readdirSync(path).reduce((sum, name) => sum + sizeOf(join(path, name)), 0);
 };
-walk(ROOT);
+const shipped = [...pkg.files, 'package.json', 'LICENSE', 'README.md', 'README.en.md'];
+const total = shipped.reduce((sum, name) => sum + sizeOf(join(ROOT, name)), 0);
 const mb = (total / 1e6).toFixed(1);
-if (total > 50e6) fail(`package too large for npm: ${mb}MB (limit ~50MB)`);
-else ok(`package size ${mb}MB`);
+if (total > 64e6) fail(`package too large: ${mb} MB (project budget 64 MB)`);
+else ok(`unpacked package size ${mb} MB`);
 
 // ---- 汇总 ----
 if (process.exitCode) console.error('\n[prepack-check] fix the failures above before publishing.');
