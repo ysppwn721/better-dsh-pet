@@ -15,6 +15,13 @@ contextBridge.exposeInMainWorld('petBridge', {
   openWebUi(url) {
     ipcRenderer.send('pet:open-webui', url)
   },
+  openSession(sessionId) {
+    return ipcRenderer.invoke('pet:open-session', sessionId)
+  },
+  onResetPosition(callback) {
+    ipcRenderer.on('pet:reset-position', callback)
+    return () => ipcRenderer.removeListener('pet:reset-position', callback)
+  },
   openDesktop() {
     ipcRenderer.send('pet:open-desktop')
   },
@@ -87,8 +94,8 @@ contextBridge.exposeInMainWorld('petBridge', {
     ipcRenderer.on('pet:screens', listener)
     return () => ipcRenderer.removeListener('pet:screens', listener)
   },
-  sendChat(message) {
-    return ipcRenderer.invoke('pet:chat', message)
+  sendChat(message, chatSessionId) {
+    return ipcRenderer.invoke('pet:chat', message, chatSessionId)
   },
   classifyIntent(text) {
     return ipcRenderer.invoke('pet:intent', text)

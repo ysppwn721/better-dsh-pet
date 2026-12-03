@@ -143,6 +143,14 @@ const EXPRESSION = String.raw`(() => {
   out.horizontalCrossOnLeft = screenContaining(petPos.x + petW / 2, petPos.y + petH / 2)?.primary === false
   const cross = clampAcrossScreens(-500, 400)
   out.horizontalCrossStays = Math.abs(cross.x + 500) < 0.01 && Math.abs(cross.y - 400) < 0.01
+  screens[0].id = 'left'
+  screens[1].id = 'main'
+  petPos = { x: -500, y: 400 }
+  savePosition()
+  out.restored = restorePosition()
+  screens = screens.filter(item => item.primary)
+  const primaryPos = restorePosition()
+  out.unpluggedOnPrimary = primaryPos.x >= screens[0].x && primaryPos.y >= screens[0].y
   return JSON.stringify(out)
 })()`
 
@@ -182,6 +190,8 @@ console.log('=== 横排双屏（左副右主）===')
 check('宠物中心判定在左副屏', out.horizontalCrossOnLeft === true)
 check('跨屏拖拽位置保持不变', out.horizontalCrossStays === true)
 
+check('记住副屏的拖放位置', out.restored.x === -500 && out.restored.y === 400)
+check('拔掉副屏后回到主屏', out.unpluggedOnPrimary)
 await shutdown()
 if (fail) {
   console.error(`\n[geometry] ${fail} 项失败`)

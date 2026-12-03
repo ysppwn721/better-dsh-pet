@@ -108,6 +108,13 @@ function updateTrayMenu() {
   }
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '显示 / 隐藏桌宠', click: trayToggleVisible },
+    { label: '找回桌宠', click: () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      userHidden = false
+      fullscreenHidden = false
+      mainWindow.show()
+      mainWindow.webContents.send('pet:reset-position')
+    } },
     { type: 'separator' },
     { label: forceClickThrough ? '关闭鼠标穿透' : '开启鼠标穿透', click: toggleForceClickThrough },
     { type: 'separator' },
@@ -702,6 +709,7 @@ function computeCanvas() {
   const bottom = Math.max(...displays.map((item) => item.bounds.y + item.bounds.height))
   const canvas = { x: left, y: top, width: right - left, height: bottom - top }
   const screens = displays.map((item) => ({
+    id: String(item.id),
     x: item.workArea.x - left,
     y: item.workArea.y - top,
     width: item.workArea.width,
@@ -876,6 +884,21 @@ app.whenReady().then(() => {
     if (mainWindow) mainWindow.hide()
     userHidden = true
   })
+  ipcMain.handle('pet:open-session', async (_event, sessionId) => {
+    if (typeof sessionId !== 'string' || !sessionId) return
+    const host = new URL(process.env.DSH_PET_STATUS_URL)
+    const route = new URL('/plugins/better-dsh-pet/navigation', host)
+    try {
+      const response = await fetchPetHost(route, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId }), signal: AbortSignal.timeout(2500),
+      })
+      if (response.ok && (await response.json()).opened) return
+    } catch { /* Open the web UI when there is no connected DSH client. */ }
+    const page = new URL('/', host)
+    page.hash = new URLSearchParams({ 'pet-session': sessionId }).toString()
+    await shell.openExternal(page.href)
+  })
   ipcMain.on('pet:open-webui', (_event, url) => {
     if (url) shell.openExternal(String(url)).catch(() => {})
   })
@@ -937,7 +960,7 @@ app.whenReady().then(() => {
     }
     event.sender.send('pet:wake-state', Boolean(wakeWordProcess))
   })
-  ipcMain.handle('pet:chat', async (_event, message) => {
+  ipcMain.handle('pet:chat', async (_event, message, chatSessionId) => {
     const statusUrl = process.env.DSH_PET_STATUS_URL
     if (!statusUrl || !message) return { ok: false, reply: '消息不能为空~' }
     try {
@@ -945,7 +968,7 @@ app.whenReady().then(() => {
       const response = await fetchPetHost(chatUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, chatSessionId }),
       })
       const data = await response.json()
       return data

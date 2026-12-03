@@ -47,8 +47,8 @@ export interface Config {
     workMinutes?: number;
     /** 番茄钟休息时长（分钟）。默认 5。 */
     breakMinutes?: number;
-    /** 是否根据本次对话自动吐槽（会消耗 Token）。默认 false。 */
-    roastEnabled?: boolean;
+    /** 已有 DSH 闲聊会话 ID。留空使用独立闲聊。 */
+    chatSessionId?: string;
     /** 待机时是否允许走动。默认 true。 */
     walkEnabled?: boolean;
     /** 自定义待机动作（留空=全部动作）。 */

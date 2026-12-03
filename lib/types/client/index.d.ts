@@ -33,7 +33,7 @@ export interface Config {
     includeSubagents?: boolean;
     workMinutes?: number;
     breakMinutes?: number;
-    roastEnabled?: boolean;
+    chatSessionId?: string;
     walkEnabled?: boolean;
     enabledActions?: string[];
     actionOrder?: string[];

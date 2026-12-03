@@ -18,7 +18,7 @@ const CONFIG = {
   webuiUrl: params.get('webuiUrl') || 'http://127.0.0.1:3080/',
   workMinutes: Number(params.get('workMinutes') || '25'),
   breakMinutes: Number(params.get('breakMinutes') || '5'),
-  roastEnabled: params.get('roastEnabled') === '1',
+  chatSessionId: '',
   walkEnabled: params.get('walkEnabled') !== '0',
   enabledActions: [],
   actionOrder: [],
@@ -380,13 +380,30 @@ if (CONFIG.reducedMotion) {
 }
 
 // 全屏透明画布内，宠物初始放在主屏右下角；拖拽时只移动这个 DOM，不移动窗口。
-let petPos = (() => {
-  const home = primaryScreen()
-  return {
-    x: home.x + home.width - size - 24,
-    y: home.y + home.height - size * 9 / 16 - 24,
+const POSITION_KEY = 'better-dsh-pet.position.v1'
+function savedPositions() {
+  try { return JSON.parse(localStorage.getItem(POSITION_KEY)) || {} } catch { return {} }
+}
+function restorePosition(preferred = savedPositions().last) {
+  const display = screens.find(item => preferred !== undefined && item.id === preferred) || primaryScreen()
+  const saved = savedPositions().byDisplay?.[display.id]
+  if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) {
+    const b = boundsFor(display)
+    return {
+      x: Math.min(b.maxX, Math.max(b.minX, display.x + saved.x)),
+      y: Math.min(b.maxY, Math.max(b.minY, display.y + saved.y)),
+    }
   }
-})()
+  return { x: display.x + display.width - size - 24, y: display.y + display.height - size * 9 / 16 - 24 }
+}
+function savePosition() {
+  const display = activeScreen()
+  if (display.id === undefined) return
+  const old = savedPositions()
+  const byDisplay = { ...old.byDisplay, [display.id]: { x: petPos.x - display.x, y: petPos.y - display.y } }
+  try { localStorage.setItem(POSITION_KEY, JSON.stringify({ last: display.id, byDisplay })) } catch {}
+}
+let petPos = restorePosition()
 function applyPetPosition() {
   rootEl.style.left = petPos.x + 'px'
   rootEl.style.top = petPos.y + 'px'
@@ -987,6 +1004,7 @@ function clearOverlay() {
 function applyStateMessage(message) {
   const state = message.state || 'IDLE'
   status = {
+    sessionId: message.sessionId,
     state,
     message: message.message || status.message,
     detail: message.detail || status.detail,
@@ -1012,6 +1030,7 @@ function applyPulseMessage(message) {
   resumeMessage = message.resumeMessage || ''
   resumeDetail = message.resumeDetail || ''
   overlay = {
+    sessionId: message.sessionId,
     state,
     message: message.message || '',
     detail: message.detail || '',
@@ -1202,6 +1221,11 @@ function updateBubble() {
     const balanceText = `余额 ${symbol}${balance.total}`
     detail = detail ? `${detail} · ${balanceText}` : balanceText
   }
+  const action = !manualActive && !pomodoroActive && ['WAITING', 'ERROR'].includes(state)
+    ? (overlay || status).sessionId : ''
+  bubbleEl.dataset.sessionId = action || ''
+  bubbleEl.title = action ? '点击打开对应的 DSH 会话' : '点击刷新余额'
+  if (action) detail = detail ? detail + ' · 点击打开会话' : '点击打开会话'
   bubbleTitle.textContent = title
   bubbleDetail.textContent = detail
   bubbleEl.style.transform = `translateX(-50%) scale(${CONFIG.bubbleScale})`
@@ -1321,6 +1345,7 @@ function endDrag(e) {
     hitEl.classList.remove('dragging')
   }
   if (wasDragging) {
+    savePosition()
     justDragged = true
     setTimeout(() => { justDragged = false }, 100)
     applyResume()
@@ -1349,6 +1374,10 @@ hitEl.addEventListener('contextmenu', (e) => {
 // 点击余额气泡可手动刷新余额。
 bubbleEl.addEventListener('click', (e) => {
   e.stopPropagation()
+  if (bubbleEl.dataset.sessionId) {
+    window.petBridge.openSession(bubbleEl.dataset.sessionId).catch(() => showManualBubble('无法打开会话', '请检查 DSH 连接', 2500))
+    return
+  }
   window.petBridge.refreshBalance()
   showManualBubble('余额刷新中~', '', 1500)
 })
@@ -1455,7 +1484,7 @@ const SETTINGS_FIELDS = {
   walkEnabled: { label: '允许行走', control: 'checkbox', labelOn: '开启' },
   workMinutes: { label: '工作时长', control: 'number', min: 1, max: 120, step: 1 },
   breakMinutes: { label: '休息时长', control: 'number', min: 1, max: 60, step: 1 },
-  roastEnabled: { label: '自动吐槽', control: 'checkbox', labelOn: '开启' },
+  chatSessionId: { label: '闲聊会话 ID', control: 'text', placeholder: '留空使用独立闲聊' },
   holidayEnabled: { label: '节日祝福', control: 'checkbox', labelOn: '开启' },
   weatherCity: { label: '默认天气城市', menuLabel: '天气城市', control: 'text', placeholder: '留空=自动定位' },
   bubbleMode: {
@@ -1523,7 +1552,7 @@ const PANEL_SECTIONS = [
   { title: '外观与行为', items: ['petSize', 'moveChance', 'actionDelayMs', 'playbackRate', 'activityLevel', 'reducedMotion', 'walkEnabled'] },
   { title: '番茄钟', items: ['workMinutes', 'breakMinutes'] },
   { title: '动作', extras: ['actions'] },
-  { title: '功能', items: ['roastEnabled', 'holidayEnabled', 'weatherCity', 'bubbleMode', 'bubbleStates'] },
+  { title: '功能', items: ['chatSessionId', 'holidayEnabled', 'weatherCity', 'bubbleMode', 'bubbleStates'] },
   { title: '语音', items: ['voiceEnabled', 'voiceWakeAutoStart', 'voiceSilenceMs', 'voiceAutoSend', 'voiceAutoRecord', 'wakeWord', 'taskCwd'] },
   { title: '今日节日', extras: ['festival'] },
 ]
@@ -1532,7 +1561,7 @@ const MENU_SECTIONS = [
   { title: '外观与行为', items: ['petSize', 'moveChance', 'actionDelayMs', 'playbackRate', 'activityLevel', 'reducedMotion', 'walkEnabled', 'emotionPace'] },
   { title: '番茄钟', items: ['workMinutes', 'breakMinutes'] },
   { title: '动作', extras: ['actions'] },
-  { title: '功能', items: ['roastEnabled', 'holidayEnabled', 'voiceEnabled', 'voiceWakeNow', 'voiceWakeAutoStart', 'voiceSilenceMs', 'voiceAutoSend', 'voiceAutoRecord', 'wakeWord', 'taskCwd', 'weatherCity', 'bubbleMode', 'bubbleStates'], extras: ['festival'] },
+  { title: '功能', items: ['chatSessionId', 'holidayEnabled', 'voiceEnabled', 'voiceWakeNow', 'voiceWakeAutoStart', 'voiceSilenceMs', 'voiceAutoSend', 'voiceAutoRecord', 'wakeWord', 'taskCwd', 'weatherCity', 'bubbleMode', 'bubbleStates'], extras: ['festival'] },
 ]
 
 const SETTINGS_VARIANT = {
@@ -1698,7 +1727,8 @@ function readSettingsValues(root, variant) {
 
 /** 落库：改 CONFIG、应用到运行中的播放器、写回宿主。两种 UI 只有这里一份。 */
 async function applySettingsValues(values, options = {}) {
-  Object.assign(CONFIG, values)
+  const { chatSessionId, ...otherValues } = values
+  Object.assign(CONFIG, otherValues)
   if (typeof values.playbackRate === 'number') {
     for (const video of [videoA, videoB]) {
       if (video) video.playbackRate = values.playbackRate
@@ -1718,6 +1748,7 @@ async function applySettingsValues(values, options = {}) {
     showManualBubble('保存失败', `宿主拒绝写入配置：${result.error || '未知原因'}`, 6000)
     return
   }
+  if (chatSessionId !== undefined) setChatTarget(chatSessionId)
   if (options.onDone) options.onDone()
 }
 
@@ -1785,9 +1816,16 @@ function closeSettings() {
 let chatMessages = []
 let chatAppendMsg = null
 let chatDictationPending = false
+function setChatTarget(id) {
+  if (CONFIG.chatSessionId === id) return
+  CONFIG.chatSessionId = id
+  chatMessages = []
+  chatAppendMsg = null
+  if (chatPanel.classList.contains('visible')) renderChatPanel()
+}
 function renderChatPanel() {
   chatPanel.innerHTML = `
-    <div class="chat-header"><span>🐳 和大肥鱼闲聊</span><span class="chat-close">✕</span></div>
+    <div class="chat-header"><span title="${formText(CONFIG.chatSessionId)}">${CONFIG.chatSessionId ? '🐳 和 DSH 会话闲聊' : '🐳 和大肥鱼闲聊'}</span><span class="chat-close">✕</span></div>
     <div class="chat-messages"></div>
     <div class="chat-input-row"><span id="chat-mic">🎤</span><span id="chat-task-send" style="display:none;padding:8px 12px;background:#ff9f43;color:#fff;border-radius:8px;font-size:12px;cursor:pointer;user-select:none;white-space:nowrap">执行任务</span><input placeholder="说点什么…"><span>发送</span></div>
   `
@@ -1845,24 +1883,16 @@ function renderChatPanel() {
     div.textContent = text
     messagesEl.appendChild(div)
     messagesEl.scrollTop = messagesEl.scrollHeight
+    return div
   }
   chatAppendMsg = appendMsg
-  for (const msg of chatMessages) appendMsg(msg.role, msg.content)
+  for (const msg of chatMessages) msg.element = appendMsg(msg.role === 'user' ? 'user' : 'pet', msg.content)
   const doSend = async (text) => {
     const content = String(text || input.value || '').trim()
     if (!content) return
     input.value = ''
     setTaskMode(false)
-    appendMsg('user', content)
-    chatMessages.push({ role: 'user', content })
-    appendMsg('pet', '正在想…')
-    const result = await window.petBridge.sendChat(content)
-    const reply = result?.reply || '大肥鱼走神了，再说一遍吧~'
-    const last = messagesEl.querySelector('.chat-msg.pet:last-child')
-    if (last) last.textContent = reply
-    chatMessages.push({ role: 'assistant', content: reply })
-    messagesEl.scrollTop = messagesEl.scrollHeight
-
+    await sendChatText(content, false)
   }
   mic.onmousedown = async (e) => {
     e.preventDefault()
@@ -1885,7 +1915,7 @@ function renderChatPanel() {
   }
   send.onmousedown = (e) => { e.preventDefault(); void doSend() }
   input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
     e.preventDefault()
     if (taskBtn.style.display !== 'none') void runTask()
     else void doSend()
@@ -1904,21 +1934,24 @@ function closeChat() {
   updateClickThrough()
 }
 
-async function sendChatText(content) {
+async function sendChatText(content, resumeVoice = true) {
   const text = String(content || '').trim()
   if (!text) return
-  if (chatAppendMsg) chatAppendMsg('user', text)
-  chatMessages.push({ role: 'user', content: text })
-  if (chatAppendMsg) chatAppendMsg('pet', '正在想…')
-  const result = await window.petBridge.sendChat(text)
-  const reply = result?.reply || '大肥鱼走神了，再说一遍吧~'
-  if (chatPanel && chatPanel.classList.contains('visible')) {
-    const messagesEl = chatPanel.querySelector('.chat-messages')
-    const last = messagesEl?.querySelector('.chat-msg.pet:last-child')
-    if (last) last.textContent = reply
-    if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight
+  const target = CONFIG.chatSessionId
+  const history = chatMessages
+  history.push({ role: 'user', content: text })
+  chatAppendMsg?.('user', text)
+  const reply = { role: 'assistant', content: '正在想…', element: chatAppendMsg?.('pet', '正在想…') }
+  history.push(reply)
+  try {
+    const result = await window.petBridge.sendChat(text, target)
+    reply.content = result?.reply || result?.error || '大肥鱼走神了，再说一遍吧~'
+  } catch {
+    reply.content = '与桌宠的连接已断开，请检查会话记录。'
   }
-  chatMessages.push({ role: 'assistant', content: reply })
+  if (history !== chatMessages) return
+  if (reply.element) reply.element.textContent = reply.content
+  if (!resumeVoice) return
   // 连续对话：回复播完后自动开始听下一句
   if (CONFIG.voiceAutoRecord !== false && CONFIG.voiceEnabled !== false && chatPanel.classList.contains('visible') && !senseRecording) {
     setTimeout(async () => {
@@ -2045,6 +2078,10 @@ function executeAction(action, args = {}) {
 async function handleUserSpeech(text) {
   const content = String(text || '').trim()
   if (!content) return
+  if (CONFIG.chatSessionId && chatPanel.classList.contains('visible')) {
+    await sendChatText(content)
+    return
+  }
   // 先走本地规则命令，零 Token、零上下文污染
   const rule = matchRuleCommand(content)
   if (rule && executeAction(rule.action, rule.args)) return
@@ -2225,19 +2262,7 @@ async function handleDictationResult(text) {
       return
     }
   }
-  // 极端情况：聊天窗已关闭时，直接作为消息发送。
-  if (chatAppendMsg) chatAppendMsg('user', content)
-  chatMessages.push({ role: 'user', content })
-  if (chatAppendMsg) chatAppendMsg('pet', '正在想…')
-  const result = await window.petBridge.sendChat(content)
-  const reply = result?.reply || '大肥鱼走神了，再说一遍吧~'
-  if (chatPanel && chatPanel.classList.contains('visible')) {
-    const messagesEl = chatPanel.querySelector('.chat-messages')
-    const last = messagesEl?.querySelector('.chat-msg.pet:last-child')
-    if (last) last.textContent = reply
-    if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight
-  }
-  chatMessages.push({ role: 'assistant', content: reply })
+  await sendChatText(content, false)
 }
 
 function renderSettingsPage() {
@@ -2401,10 +2426,6 @@ function renderFeatureSettings() {
       showMenu(lastMenuPos.x, lastMenuPos.y)
     })
   }
-  toggleButton('自动吐槽', CONFIG.roastEnabled === true, (next) => {
-    CONFIG.roastEnabled = next
-    window.petBridge.saveConfig({ roastEnabled: next })
-  })
   toggleButton('节日祝福', CONFIG.holidayEnabled === true, (next) => {
     CONFIG.holidayEnabled = next
     window.petBridge.saveConfig({ holidayEnabled: next })
@@ -2793,7 +2814,7 @@ function applyStatus(incoming) {
     CONFIG.bubbleScale = Number(incoming.config.bubbleScale || CONFIG.bubbleScale)
     CONFIG.workMinutes = Number(incoming.config.workMinutes) || CONFIG.workMinutes
     CONFIG.breakMinutes = Number(incoming.config.breakMinutes) || CONFIG.breakMinutes
-    CONFIG.roastEnabled = incoming.config.roastEnabled === true
+    setChatTarget(incoming.config.chatSessionId || '')
     CONFIG.walkEnabled = incoming.config.walkEnabled !== false
     CONFIG.enabledActions = Array.isArray(incoming.config.enabledActions) ? incoming.config.enabledActions : []
     CONFIG.actionOrder = Array.isArray(incoming.config.actionOrder) ? incoming.config.actionOrder : []
@@ -2887,6 +2908,7 @@ function applyStatus(incoming) {
   if (nextState !== currentState || phaseChanged) {
     applyStateMessage({
       state: nextState,
+      sessionId: incoming.sessionId,
       phase: incoming.phase,
       message: incoming.message,
       detail: incoming.detail,
@@ -2898,6 +2920,7 @@ function applyStatus(incoming) {
     // 状态没变：只更新气泡文案/任务信息，不打断当前动画。
     status = {
       ...status,
+      sessionId: incoming.sessionId,
       state: nextState,
       message: incoming.message ?? status.message,
       detail: incoming.detail ?? status.detail,
@@ -2995,6 +3018,14 @@ window.petBridge.onStatus((status) => {
   applyStatus(status)
 })
 
+window.petBridge.onResetPosition?.(() => {
+  const display = primaryScreen()
+  petPos = { x: display.x + display.width - size - 24, y: display.y + display.height - size * 9 / 16 - 24 }
+  savePosition()
+  applyPetPosition()
+  updateClickThrough()
+})
+
 window.petBridge.onScreens?.((payload) => {
   // 副屏插拔 / 分辨率变化：宿主重建画布后推送新的屏幕坐标表，把宠物夹回可见屏幕。
   const list = Array.isArray(payload?.screens)
@@ -3002,9 +3033,7 @@ window.petBridge.onScreens?.((payload) => {
     : []
   if (!list.length) return
   screens = list
-  const next = clampAcrossScreens(petPos.x, petPos.y)
-  petPos.x = next.x
-  petPos.y = next.y
+  petPos = restorePosition()
   applyPetPosition()
   updateClickThrough()
 })

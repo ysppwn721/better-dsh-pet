@@ -32,6 +32,7 @@ const ok = (msg) => console.log(`[prepack-check] ok: ${msg}`);
 // ---- 1. 必需文件存在性 ----
 const required = [
   'lib/settings-store.js',
+  'lib/session-chat.js',
   'lib/capture-screen.ps1',
   'lib/index.js',              // 宿主半侧
   'lib/client.js',             // 浏览器半侧

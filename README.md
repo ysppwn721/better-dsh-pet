@@ -147,8 +147,7 @@
 
 - 根据当前对话生成俏皮吐槽
 - 可手动触发
-- 可开启自动吐槽（会消耗 Token）
-- 自动吐槽可一键关闭
+- 从右键菜单手动触发，会消耗模型 Token
 
 ### 🎙️ 语音聊天与唤醒
 
@@ -196,7 +195,7 @@
 - 动作切换间隔
 - 播放速度
 - 行走开关
-- 自动吐槽开关
+- 绑定已有的闲聊会话
 - 语音开关 / 唤醒词 / 自动录音 / 自动发送
 - 任务工作目录
 - 节日开关
@@ -278,7 +277,7 @@
 
 ### 安装
 
-0.3.8 已在 DSH `0.2.3-alpha.3` 上验证。Web profile 使用下方命令安装或更新。Desktop 用户若已将插件链接到源码，更新源码后重启 DSH Desktop 即可。
+0.4.0 已在 DSH `0.2.3-alpha.3` 上验证。Web profile 使用下方命令安装或更新。Desktop 用户若已将插件链接到源码，更新源码后重启 DSH Desktop 即可。
 
 ```bash
 dsh plugin --profile web add better-dsh-pet
@@ -404,6 +403,8 @@ Remove-Item "$env:USERPROFILE\.dsh\speech-to-text" -Recurse -Force
 ### 聊天面板
 
 - 点击右键菜单「闲聊」打开聊天面板
+- 在「设置 → 大肥鱼桌宠 → 闲聊会话 ID」粘贴已有会话的完整 ID。此后在闲聊面板发送的文字或语音都会进入该会话，沿用它的模型、上下文和角色设定，回复同步显示在桌宠里。清空即可恢复独立闲聊。
+- 等待确认或报错时，点击气泡可打开对应 DSH 会话。拖放桌宠会记住显示器和位置，换屏后可从托盘选择「找回桌宠」。
 - 支持文字输入、语音输入
 - 识别为普通问题 → 直接聊天
 - 识别为任务 → **填入输入框，显示「执行任务」按钮**，手动确认后才执行
@@ -458,7 +459,7 @@ Remove-Item "$env:USERPROFILE\.dsh\speech-to-text" -Recurse -Force
 | `playbackRate` | 动画播放速度（1.0x～2.0x） | `1` |
 | `enabledActions` | 自定义待机动作 | `[]`（全部） |
 | `actionOrder` | 自定义播放顺序 | `[]`（随机） |
-| `roastEnabled` | 自动吐槽（耗 Token） | `false` |
+| `chatSessionId` | 接收闲聊文字和语音的已有 DSH 会话 ID | 空（独立闲聊） |
 | `workMinutes` | 番茄钟工作时长 | `25` |
 | `breakMinutes` | 番茄钟休息时长 | `5` |
 | `voiceEnabled` | 启用语音（麦克风） | `true` |
@@ -602,7 +603,7 @@ Remove-Item "$env:USERPROFILE\.dsh\speech-to-text" -Recurse -Force
 
 ### Q：DSH 升到 0.2.x 之后大肥鱼不见了？
 
-0.3.8 已在 DSH 0.2.3-alpha.3 上验证。这个版本适配了宿主的 HTTP 鉴权和 `settings.section` 设置入口。0.3.5 及更早版本还存在以下兼容问题：
+0.4.0 已在 DSH 0.2.3-alpha.3 上验证。这个版本适配了宿主的 HTTP 鉴权和 `settings.section` 设置入口。0.3.5 及更早版本还存在以下兼容问题：
 
 1. peer 范围写在 `^0.1.0-rc.6`（只覆盖 0.1.x）。DSH 装配 profile 时会校验 `@deepseek-ai/dsh-*` 的 peer 范围与运行时版本，不匹配就**整个 bundle 被跳过**——插件不加载、设置页也没有卡片。0.3.6 起放宽为 `>=0.1.0-rc.6 <0.3.0`。
 2. DSH 0.2.0 桌面端把宿主跑在 `ELECTRON_RUN_AS_NODE=1` 下，该环境变量会继承给桌宠 Helper，使 `electron.exe` 退化为纯 Node 进程（`require('electron')` 报 `MODULE_NOT_FOUND`），窗口起不来、进程被反复重拉。0.3.6 起在 spawn Helper 前摘掉这个开关。
@@ -625,9 +626,9 @@ dsh plugin --profile web add better-dsh-pet@latest
 - 每 5 分钟定时刷新
 - 点击余额气泡可手动刷新
 
-### Q：自动吐槽会消耗 Token 吗？
+### Q：手动吐槽会消耗 Token 吗？
 
-会。所以默认关闭，可以在设置或右键菜单中开启。
+会。点击「让大肥鱼吐槽一下」时，会使用最近几条对话生成一条点评。
 
 ### Q：如何让大肥鱼只播放指定动作？
 

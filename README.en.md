@@ -11,7 +11,7 @@
   <img alt="assets" src="https://img.shields.io/badge/assets-115%20animations-ff69b4">
 </p>
 
-A Windows desktop companion for DeepSeek Harness. Its transparent Electron window shows what the current DSH session is doing, from thinking and calling tools to waiting for your input. Version 0.3.8 was tested with DSH 0.2.3-alpha.3.
+A Windows desktop companion for DeepSeek Harness. Its transparent Electron window shows what the current DSH session is doing, from thinking and calling tools to waiting for your input. Version 0.4.0 was tested with DSH 0.2.3-alpha.3.
 
 > 📌 **Derivative work notice**: This project is a modified/derived version based on [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet). Thanks to the original author for the pet animations and design.
 
@@ -34,7 +34,7 @@ Restart `dsh web` after installation. On Windows, the plugin downloads Electron 
 
 ## ⚙️ Configuration
 
-Open **Settings → 大肥鱼桌宠** in DSH or right-click the pet and choose **设置…**. Changes apply while the pet is running. The Chinese guide covers voice setup, animation controls and troubleshooting. [Full guide](README.md)
+Open **Settings → 大肥鱼桌宠** in DSH or right-click the pet and choose **设置…**. Set **闲聊会话 ID** to the ID of an existing DSH session to send typed and dictated chat there. Replies appear in the pet and use that session’s model and history. Clear the field to return to standalone chat. Changes apply while the pet is running. The Chinese guide covers voice setup, animation controls and troubleshooting. [Full guide](README.md)
 
 ## 🗑️ Uninstall
 

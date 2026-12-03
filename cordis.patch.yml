@@ -34,7 +34,7 @@
         includeSubagents: false   # 是否让子 Agent 参与状态选择
         workMinutes: 25           # 番茄钟工作时长（分钟）
         breakMinutes: 5           # 番茄钟休息时长（分钟）
-        roastEnabled: false       # 根据本次对话自动吐槽（会消耗 Token）
+        chatSessionId: ''         # 指定已有 DSH 闲聊会话；留空使用独立闲聊
         walkEnabled: true         # 待机时是否允许走动
         enabledActions: []        # 自定义待机动作（留空=全部动作）
         actionOrder: []           # 自定义待机动作播放顺序（留空=随机）
